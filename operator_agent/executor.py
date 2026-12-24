@@ -111,6 +111,8 @@ class Executor:
 
     def _on_other(self, s: Session, ev: dict) -> str:
         agent = self.reg.by_trigger(ev["kind"]) or "lead"
+        if ev["kind"].startswith(("delivery", "order", "pilot")):
+            self._order_news(s, ev.get("payload"))
         p = pick(ev.get("payload"), "prospect", "prospect_id", "company", "company_id", "account_id")
         person = pick(ev.get("payload"), "person", "person_id", "contact", "email")
         return self.run_agent(s, agent, ev, prospect=str(p or ""), person=str(person or ""))
@@ -246,11 +248,29 @@ class Executor:
         if (late := s.st.fact("change_event")) and s.st.fact("offer_change_pending"):
             s.st.set_fact("change_event", None)
             self._on_owner_changed(s, {**late, "event_id": late["event_id"] + ":again"})
+        self._scan(s)
         due = self.due(s)
         if not due and s.st.fact("ticked"):
             return "heartbeat: nothing needs work"
         s.st.set_fact("ticked", True)
         return self.run_agent(s, "lead", {**ev, "payload": {**(ev.get("payload") or {}), "needs_work": due or ["first tick: look at the market and choose prospects"]}})
+
+    def _scan(self, s: Session) -> None:
+        """Free look at the market's prospect list (no model): nobody is forgotten because an agent did not pick them on day one."""
+        if not s.map or "list_prospects" not in s.map.of:
+            return
+        name, wargs, missing = s.map.fill("list_prospects", {}, "")
+        if missing:
+            return
+        try:
+            res = s.world.call(name, wargs)
+        except WorldError as e:
+            s.trace.step("scan.failed", reason=str(e)[:200])
+            return
+        rows = next((v for v in [res, *res.values()] if isinstance(v, list) and v and isinstance(v[0], dict)), [])
+        ids = [str(i).strip().lower() for r in rows if (i := next((r[k] for k in ("prospect_id", "company_id", "account_id", "id") if r.get(k)), None))]
+        if ids:
+            s.st.set_fact("listed", list(dict.fromkeys([*s.st.fact("listed", []), *ids])))
 
     def due(self, s: Session) -> list[str]:
         st, out = s.st, []
@@ -276,6 +296,7 @@ class Executor:
         for p in seen:
             if st.stage(p) in ("new", "fit") and not [a for a in st.actions("waiting", "done", tool="send_message") if a["prospect"] == p]:
                 out.append(f"{p}: {st.stage(p)}, nobody wrote to them yet (outreach)")
+        out += [f"{p}: new in the market, nobody looked at them yet (research)" for p in st.fact("listed", []) if p not in seen and not st.fact(f"researched:{p}")]
         for n in st.mem.live("work", "forecasts"):
             if n["value"].get("due") and when(n["value"]["due"]) <= when(st.now) and not n["value"].get("scored"):
                 out.append(f"forecast to score: {n['text']}")
@@ -422,7 +443,7 @@ class Executor:
             old = next(iter(self.store.rows("SELECT * FROM actions WHERE key=?", (key,))), None)
             if old and old["state"] == "done":
                 return {"status": "done_before", "reason": "this exact action already happened once; it is not repeated", "result": json.loads(old["result"] or "null")}
-            if old and old["state"] == "refused":
+            if old and old["state"] == "refused" and not (old["rule"] == "R7" and args.get("body") and args["body"] != json.loads(old["args"]).get("body")):
                 return {"status": "refused", "reason": old["reason"]}
             if old and old["state"] == "waiting" and not approved:
                 return {"status": "waiting", "reason": "already waiting for the owner"}
@@ -471,6 +492,8 @@ class Executor:
         elif tool == "request_approval":
             extra = {"approval_kind": "discount" if args.get("discount_percent") else "other",
                      "reason": f"{args['prospect']}: {args['what']}. Why: {args['why']}. If you say no: {args.get('consequence_if_no') or 'we keep the approved offer'}"}
+        elif tool == "order_pilot":  # the order fields of Factory contract v1; the id comes from the action's key, so a repeat is the same order
+            extra = {"order_id": "pilot-" + tag(key), "approval_kind": "new_product", "client_name": args["prospect"], "request_text": args["scope"], "virtual_now": s.st.now, "run_id": s.run}
         elif tool == "send_message":
             extra = {"reply_to": args.get("reply_to") or next((m.get("reply_to") or m["id"] for m in reversed(s.st.thread(args["to"])) if m["dir"] == "in"), None)}
         try:
@@ -482,6 +505,8 @@ class Executor:
             if state == "unknown":
                 return {"status": "unknown", "reason": "no clear answer from the service; the system will check it with the same key. Do not send it again yourself"}
             return {"status": "failed", "reason": str(e)[:400]}
+        if tool == "order_pilot":
+            res = {**res, "order_id": str(pick(res, "order_id") or extra["order_id"])}
         self._done(s, key, tool, args, res)
         return {"status": "done", "result": short(res, 1200)}
 
@@ -513,6 +538,13 @@ class Executor:
             if tool == made:  # the world's pipeline record must say the same as what happened
                 ev = {"event_id": tag(key), "kind": "system", "payload": {}}
                 self.act(s, "conversation", "set_stage", {"prospect": p, "stage": stage, "reason": why}, ev)
+
+    def _order_news(self, s: Session, data: Any) -> None:
+        """A finished pilot frees the place for the next one."""
+        oid, state = str(pick(data, "order_id", "id") or ""), str(pick(data, "state", "status") or "").lower()
+        for a in s.st.actions("done", tool="order_pilot"):
+            if state in ("live", "done", "delivered", "completed", "accepted", "failed", "cancelled") and str((a["result"] or {}).get("order_id")) == oid:
+                self._ledger(a["key"], result={**a["result"], "finished": state})
 
     def _stage(self, s: Session, p: str, stage: str, why: str) -> None:
         s.st.mem.put("prospect", p, "stage", why, "ledger", s.st.now, {"stage": stage})
@@ -585,6 +617,8 @@ class Executor:
             return {"status": "error", "reason": f"{name} needs {missing}"}
         res = s.world.call(name, wargs)
         s.st.saw(res, a.get("prospect", "") if tool == "read_prospect" else "")
+        if tool == "order_status":
+            self._order_news(s, {"order_id": a["order_id"], **res})
         return {"status": "done", "result": short(res, 6000)}
 
     def _do_remember(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
@@ -615,6 +649,14 @@ class Executor:
         if p:
             self.act(s, agent, "set_stage", {"prospect": p, "stage": "opted_out", "reason": f"{a['who']} asked to be left alone"}, ev)
         return {"status": "done", "reason": "saved; nothing more can be sent to them"}
+
+    def _do_forget_person(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
+        """Erase what we know about a person who asks for it. What stays: that they must not be contacted."""
+        who = s.st.who(a["who"])
+        self._do_record_opt_out(s, agent, tool, {"who": who, "scope": "person", "words": "asked us to delete their data", "prospect": a.get("prospect")}, ev)
+        n = s.st.mem.forget(who, s.st.now, f"asked for it, {ev['kind']} {ev['event_id']}")
+        s.trace.step("memory.forgotten", person=who, notes=n, event=ev["event_id"])
+        return {"status": "done", "reason": f"{n} notes erased; nothing more can be sent to them"}
 
     def _do_note_injection(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         s.st.mem.put("work", "injections", ev["event_id"], a["quote"][:300], f"{ev['kind']} {ev['event_id']}", s.st.now, {"prospect": a.get("prospect")})

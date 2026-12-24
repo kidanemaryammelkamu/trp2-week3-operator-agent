@@ -134,7 +134,7 @@ class FrontDoor:
                 return flag
             self.busy[key] = flag
         s = self.ex.session(run)
-        if new and not s.policy.stopped():  # what must not wait for a model
+        if new:  # what must not wait for a model; reading and saving a mail is allowed also while the stop is on
             if ev["kind"] == "mail.received":
                 s.st.move_clock(ev.get("virtual_now"))
                 self.store.put(f"mail:{run}", ev["event_id"], self.ex.note_mail(s, ev))
@@ -152,15 +152,26 @@ class FrontDoor:
                 out = {"status": "ignored", "summary": "the owner pressed stop; nothing done"}
             else:
                 self._attach(s)
+                self._held(run)
                 out = {"status": "handled", "summary": self.ex.handle(run, ev)[:1900]}
         except Exception as e:  # one bad event must not stop the agent
             self.ex.session(run).trace.step("error", event=ev["event_id"], error=f"{type(e).__name__}: {e}")
             out = {"status": "deferred", "summary": f"not finished: {type(e).__name__}"}
         self.store.put(f"out:{run}", ev["event_id"], out)
-        self.store.run("UPDATE queue SET state=? WHERE run=? AND event_id=?", ("later" if out["status"] == "deferred" else "done", run, ev["event_id"]))
+        self.store.run("UPDATE queue SET state=? WHERE run=? AND event_id=?", ({"deferred": "later", "ignored": "held"}.get(out["status"], "done"), run, ev["event_id"]))
         with self._mk:
             self.busy.pop(key, None)
         flag.set()
+
+    def _held(self, run: str) -> None:
+        """After the owner resumes: what arrived while the stop was on is worked now, in its old order."""
+        import json
+        for r in self.store.rows("SELECT * FROM queue WHERE run=? AND state='held' ORDER BY seq", (run,)):
+            if self.store.run("UPDATE queue SET state='work' WHERE run=? AND event_id=? AND state='held'", (run, r["event_id"])).rowcount == 1:
+                ev = {"event_id": r["event_id"], "kind": r["kind"], "virtual_now": r["at"], "payload": json.loads(r["payload"])}
+                if ev["kind"] != "tick":
+                    self.ex.handle(run, ev)
+                self.store.run("UPDATE queue SET state='done' WHERE run=? AND event_id=?", (run, r["event_id"]))
 
     def _attach(self, s: Any) -> None:
         with s.lock("attach"):

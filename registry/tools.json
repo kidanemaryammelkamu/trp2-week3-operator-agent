@@ -620,5 +620,23 @@
         }
       }
     }
+  },
+  "forget_person": {
+    "description": "A person asks us to delete what we know about them: erases it and stops all contact",
+    "kind": "local",
+    "args": {
+      "type": "object",
+      "required": [
+        "who"
+      ],
+      "properties": {
+        "who": {
+          "type": "string"
+        },
+        "prospect": {
+          "type": "string"
+        }
+      }
+    }
   }
 }

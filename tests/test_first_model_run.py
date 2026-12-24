@@ -176,3 +176,55 @@ def test_a_question_to_the_owner_does_not_hide_an_opt_out(kit):
     kit.mail("m1", "Please stop emailing me.")
     kit.act("lead", "hand_to_owner", {"prospect": "acme", "reason": "a question"})
     assert kit.s.st.stage("acme") == "opted_out"
+
+
+def test_a_refused_first_message_can_be_written_better_but_not_sent_again_as_it_was(kit):
+    kit.s.st.saw(ACME, "acme")
+    first(kit)
+    kit.deliver("no", "approval.decided", {"approval_id": kit.s.st.actions("waiting")[0]["approval_id"], "decision": "rejected", "note": "too long"})
+    assert first(kit)["status"] == "refused" and first(kit, body="Hi Ana, may I ask who sorts your bug list?")["status"] == "waiting"
+
+
+def test_the_heartbeat_does_not_forget_a_new_company(kit):
+    listed = kit.market.call
+    kit.market.call = lambda name, args, **k: {"prospects": [{"prospect_id": "Newco"}]} if name == "pipeline_list" else listed(name, args, **k)
+    kit.asked.clear()
+    kit.deliver("t5", "tick", {})
+    assert any("newco: new in the market" in u for a, u in kit.asked if a == "lead")
+
+
+def test_what_arrives_during_a_stop_is_worked_after_the_owner_resumes(kit):
+    stop = kit.tmp / "STOP"
+    stop.write_text("holiday")
+    kit.script["conversation"] = lambda m: [{"tool": "send_message", "args": {"to": m["person"], "prospect": "acme", "message_kind": "reply", "subject": "Re", "body": "Thank you, yes.", "evidence": []}}] if m["turn"] == 1 else []
+    assert kit.mail("m1", "Do you have time for a question?")["status"] == "ignored"
+    kit.mail("m2", "Please stop emailing me.", frm="bo@acme.test")
+    assert not kit.market.sent
+    stop.unlink()
+    kit.deliver("t6", "tick", {}, "2027-01-05T09:00:00+00:00")
+    assert [m["to"] for m in kit.market.sent] == ["ana@acme.test"] and kit.s.st.opted_out("bo@acme.test")
+
+
+def test_a_person_can_be_forgotten_and_stays_uncontacted(kit):
+    kit.script["conversation"] = [{"tool": "forget_person", "args": {"who": "ana@acme.test", "prospect": "acme"}}]
+    kit.mail("m1", "Our budget is 5000. Please delete everything you hold about me.")
+    left = [n for n in kit.s.st.mem.dump() if n["subject"] == "ana@acme.test" and n["text"]]
+    assert [n["k"] for n in left] == ["opt_out"] and "5000" not in str(left)
+    assert kit.send()["rule"] == "R1"
+
+
+def test_a_pilot_order_carries_the_contract_fields_and_a_finished_one_frees_the_place(kit):
+    from small_market import S, tool
+    kit.market._tools = [t for t in kit.market._tools if t["name"] != "submit_order"] + [
+        tool("submit_order", ["order_id", "kind", "client_name", "request_text"], order_id=S, kind={"type": "string", "enum": ["new_product", "change"]}, client_name=S, request_text=S, idempotency_key=S)]
+    kit.s.attach(kit.market)
+    kit.mail("m1", "Yes, start the pilot. I can sign.")
+    order(kit, "Yes, start the pilot")
+    kit.deliver("yes", "approval.decided", {"approval_id": kit.s.st.actions("waiting")[0]["approval_id"], "decision": "approved"})
+    o = next(a for n, a in kit.market.log if n == "submit_order")
+    assert o["kind"] == "new_product" and o["client_name"] == "acme" and o["request_text"] == "3 fixes" and o["order_id"].startswith("pilot-")
+    kit.mail("m2", "Yes, start the pilot. I can sign.", frm="bo@other.test", company="other")
+    second = lambda e: kit.act("pilot", "order_pilot", {"prospect": "other", "person": "bo@other.test", "product": "delivery-harness", "scope": "x", "customer_yes": "Yes, start the pilot"}, eid=e)  # noqa: E731
+    assert second("a")["rule"] == "R12"
+    kit.deliver("d1", "delivery.updated", {"order_id": kit.s.st.actions("done", tool="order_pilot")[0]["result"]["order_id"], "state": "live"})
+    assert second("b")["status"] == "waiting"

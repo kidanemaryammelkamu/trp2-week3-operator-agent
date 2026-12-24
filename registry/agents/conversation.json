@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "extends": "base",
   "lineage": [
     {
@@ -16,6 +16,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "third real-model run: it asked the owner twice about one order and promised call details nobody had planned"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "a person can ask us to delete what we know about them"
     }
   ],
   "id": "conversation",
@@ -46,7 +51,8 @@
     "keep_promise": "act",
     "request_approval": "act",
     "delegate": "act",
-    "ask_owner_team": "act"
+    "ask_owner_team": "act",
+    "forget_person": "act"
   },
   "context": [
     {
