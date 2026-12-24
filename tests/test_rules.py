@@ -82,7 +82,7 @@ def test_owner_says_no(kit):
 def test_follow_up_limits(kit):
     hello(kit)
     kit.send()
-    fu = lambda at, n: (kit.s.st.move_clock(at), kit.send(f"One more idea number {n}", kind="follow_up", agent="outreach", evkind="tick"))[1]
+    fu = lambda at, n: (kit.s.st.move_clock(at), kit.send(["", "We can read ten of your tickets first.", "This is my last mail. A written review is also possible.", "Hello once more."][n], kind="follow_up", agent="outreach", evkind="tick"))[1]
     assert fu("2027-01-08T10:00:00+00:00", 1)["rule"] == "R6"
     assert fu("2027-01-11T10:00:00+00:00", 1)["status"] == "done"
     assert fu("2027-01-18T10:00:00+00:00", 2)["status"] == "done"

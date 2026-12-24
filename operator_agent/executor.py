@@ -28,12 +28,13 @@ from .registry import Registry
 from .state import RunState, clean_address, when, working_days
 from .store import STATE_DIR, Store
 from .trace import Trace
-from .world import NAMES, WorldError, WorldMap
+from .world import NAMES, RETRYABLE, WorldError, WorldMap
 
 STOP_FILE = STATE_DIR / "STOP"  # the owner can also stop everything by making this file
 FORMAT = ('Answer with ONE JSON object: {"why": "one short sentence", "actions": [{"tool": "...", "args": {...}}], "done": true or false}. '
           "done=false only if you must see the results before you continue. An empty actions list with done=true means nothing is needed.")
 MAX_ACTIONS = 12
+MAX_AGAIN = 5  # resends of one action with the same key; after that the owner checks it
 WE_WILL = re.compile(r"[^.!?\n]*\b(?:(?:come|get|be) back (?:to|with) you|let you know|(?:i|we)(?:'ll| will) (?:\w+ ){0,2}(?:check|confirm|send|ask))\b[^.!?\n]*", re.I)
 LOCAL_OK = ("hand_to_owner", "report", "set_stage")  # without a place in this world, these stay in our own records
 
@@ -310,7 +311,7 @@ class Executor:
         end = st.fact("deadline")
         if end and dt.timedelta(0) <= when(end) - when(st.now) <= dt.timedelta(days=1, hours=8):
             out += [f"{p}: the time ends and this is still {st.stage(p)}; hand it to the owner with the reason and the next step (lead)" for p in sorted(seen) if st.stage(p) in ("in_conversation", "pilot_requested")]
-        for p in seen:
+        for p in sorted(seen | {p for p in st.fact("listed", []) if st.fact(f"researched:{p}")}):
             if st.stage(p) in ("new", "fit") and not [a for a in st.actions("waiting", "done", tool="send_message") if a["prospect"] == p]:
                 out.append(f"{p}: {st.stage(p)}, nobody wrote to them yet (outreach)")
         out += [f"{p}: new in the market, nobody looked at them yet (research)" for p in st.fact("listed", []) if p not in seen and not st.fact(f"researched:{p}")]
@@ -379,9 +380,13 @@ class Executor:
             agent, said = d["agent"], ""
             if agent == "outreach" and s.st.stage(p) == "new" and not s.st.fact(f"researched:{p}"):
                 agent = "research"  # nobody gets a first message before we know who they are
+            if agent == "outreach" and who and (th := s.st.thread(who)) and th[-1]["dir"] == "in":
+                agent = "conversation"  # they wrote to us: the agent that can also book the call answers
             if agent != "research":
                 return go(agent, d["task"])
             said = go("research", d["task"] if d["agent"] == "research" else f"Read this prospect's record, find the people and the need, and set the stage fit or no_fit. After you, outreach will do this: {d['task']}")
+            if s.st.stage(p) == "new":  # facts were saved, but nobody decided
+                said += " | " + go("research", "You already read this record. Decide now: set the stage fit or no_fit, with the reason. An unknown fact is not a reason to wait: it becomes the question in our first mail.")
             s.st.set_fact(f"researched:{p}", True)
             if s.st.stage(p) != "fit" or [a for a in s.st.actions("waiting", "done", tool="send_message") if a["prospect"] == p]:
                 return said
@@ -522,7 +527,7 @@ class Executor:
         try:
             res = self._call(s, ours, {**args, **extra}, key) if ours else {"local": True}
         except WorldError as e:
-            state = "blocked" if e.code == "stopped" else "unknown" if e.lost else "failed"
+            state = "blocked" if e.code == "stopped" else "unknown" if e.lost or RETRYABLE.search(f"{e.code} {e.message}") else "failed"  # a service that is down: the same key goes again at the next heartbeat
             self._ledger(key, state=state, reason=str(e)[:400])
             s.trace.step("action.result", key=key, state=state, reason=str(e))
             if state == "unknown":
@@ -599,14 +604,16 @@ class Executor:
         """We died, or lost the answer, between 'sending' and 'done'. Same key: the service does it at most once."""
         args = json.loads(row["args"]) if isinstance(row["args"], str) else row["args"]
         ours = row["tool"]
-        if s.map and (ours not in s.map.of or s.map.key_field(ours)):
+        tries = int(self.store.get(f"again:{s.run}", row["key"], 0) or 0) + 1
+        self.store.put(f"again:{s.run}", row["key"], tries)
+        if s.map and (ours not in s.map.of or s.map.key_field(ours)) and tries <= MAX_AGAIN:
             v = s.policy.check(row["agent"], ours, args, "session.started", approved=True)
             if v.rule in ("R1", "R11"):  # a STOP came in between: do not send again
                 self._ledger(row["key"], state="blocked", reason=v.reason)
                 return {"status": "blocked", "reason": v.reason}
             s.trace.step("action.again", key=row["key"], reason="no recorded answer; same key sent again")
             return self._send(s, row["key"], ours, args)
-        self._ledger(row["key"], state="lost", reason="no answer, and this service takes no key: not repeated; the owner is told")
+        self._ledger(row["key"], state="lost", reason=f"no clear answer after {tries} tries, or this service takes no key: not repeated; the owner is told")
         self.act(s, "lead", "hand_to_owner", {"prospect": row["prospect"], "reason": f"Please check if this happened: {row['tool']} {row['key']}"}, {"event_id": tag(row["key"]), "kind": "system", "payload": {}})
         return {"status": "unknown", "reason": "handed to the owner to check"}
 

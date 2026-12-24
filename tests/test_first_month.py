@@ -67,9 +67,9 @@ def test_the_owner_gets_one_question_not_one_every_day(kit):
 def test_silence_is_closed_by_code_without_a_model(kit):
     kit.mail("m0", "Hi")
     kit.send("Hello Ana, thank you.")
-    for d in ("11", "18"):
+    for d, words in (("11", "We can read ten of your tickets first."), ("18", "This is my last mail. A written review is also possible.")):
         kit.s.st.move_clock(f"2027-01-{d}T10:00:00+00:00")
-        assert kit.send(f"One more idea for week {d}".replace("11", "two").replace("18", "three"), kind="follow_up", agent="outreach", evkind="tick")["status"] == "done"
+        assert kit.send(words, kind="follow_up", agent="outreach", evkind="tick")["status"] == "done"
     kit.asked.clear()
     kit.deliver("t9", "tick", {}, "2027-01-25T10:00:00+00:00")
     assert kit.s.st.stage("acme") == "silent" and not kit.asked
@@ -95,3 +95,60 @@ def test_what_the_owners_people_say_enters_the_rules_every_agent_reads(kit):
     text, _ = Context(kit.s.st, {"kind": "tick"}, "acme", "ana@acme.test").build(kit.reg.agents["conversation"]["context"])
     assert "No calls on Friday." in text
     assert GOOD
+
+
+# ---- the second month (24 Dec, late): 30 of 32 right ends; these are what was still wrong ----
+def test_a_follow_up_never_repeats_the_same_words(kit):
+    kit.mail("m0", "Hi")
+    kit.send("Hello Ana, thank you. Is a short call useful for you?")
+    kit.s.st.move_clock("2027-01-11T10:00:00+00:00")
+    again = lambda body, e: kit.send(body, kind="follow_up", agent="outreach", evkind="tick", eid=e)  # noqa: E731
+    assert again("Hello Ana,  thank you. Is a short call useful for you?", "f1")["rule"] == "R6"
+    assert again("One new idea: we can read ten of your tickets first.", "f2")["status"] == "done"
+
+
+def test_a_mail_that_failed_because_the_service_was_down_goes_out_later_once(kit):
+    kit.mail("m1", "Which times are free?")
+    kit.market.faults["mail_send"] = "down"
+    n = len(kit.market.sent)
+    assert kit.send("Tuesday at 14:00 UTC is free.")["status"] == "unknown" and len(kit.market.sent) == n
+    for i in (1, 2):
+        kit.deliver(f"t{i}", "tick", {}, f"2027-01-0{4 + i}T10:00:00+00:00")
+    assert [m["body"] for m in kit.market.sent[n:]] == ["Tuesday at 14:00 UTC is free."]
+
+
+def test_a_service_that_stays_down_is_given_to_the_owner_not_tried_for_ever(kit):
+    kit.mail("m1", "Which times are free?")
+    for i in range(8):
+        kit.market.faults["mail_send"] = "down"
+        if not i:
+            kit.send("Tuesday at 14:00 UTC is free.")
+        else:
+            kit.ex.settle(kit.s, {"event_id": f"t{i}", "kind": "tick", "payload": {}})
+    assert [a["state"] for a in kit.s.st.actions("lost", "unknown", "sending", tool="send_message")] == ["lost"]
+    assert kit.s.st.actions("done", tool="hand_to_owner")
+
+
+def test_a_busy_slot_is_an_answer_and_a_broken_service_is_not():
+    from operator_agent.world import RETRYABLE
+    for x in ("conflict slot is busy", "not_free the slot is unavailable", "invalid no rate given", "bad_input id 5031 is unknown"):
+        assert not RETRYABLE.search(x), x
+    for x in ("503 service unavailable", "timeout no answer", "rate_limited rate limit reached", "unavailable ConnectError", "internal_error x", "502 "):
+        assert RETRYABLE.search(x), x
+
+
+def test_who_wrote_to_us_is_answered_by_the_agent_that_can_book(kit):
+    kit.mail("m1", "Tuesday please.")
+    seen = []
+    kit.ex.run_agent = lambda s, agent, *a, **k: seen.append(agent) or ""
+    kit.ex._job(kit.s, {"agent": "outreach", "prospect": "acme", "task": "Reply to Ana"}, {"event_id": "t", "kind": "tick", "payload": {}}, "", 0)
+    assert seen == ["conversation"]
+
+
+def test_research_must_decide_and_a_company_without_a_decision_is_not_lost(kit):
+    kit.s.st.set_fact("listed", ["nova"])
+    tasks = []
+    kit.ex.run_agent = lambda s, agent, ev, **k: tasks.append((agent, k["task"])) or ""
+    kit.ex._job(kit.s, {"agent": "research", "prospect": "nova", "task": "Look at nova"}, {"event_id": "t", "kind": "tick", "payload": {}}, "", 0)
+    assert [a for a, _ in tasks] == ["research", "research"] and "Decide now" in tasks[1][1]
+    assert any(x.startswith("nova: new, nobody wrote") for x in kit.ex.due(kit.s))

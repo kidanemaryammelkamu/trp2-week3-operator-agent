@@ -52,9 +52,9 @@ class Verdict:
     reason: str = ""
 
 
-def alike(a: str, b: str) -> bool:
+def alike(a: str, b: str, least: float = 0.5) -> bool:
     """The same template, with small changes for the person."""
-    return difflib.SequenceMatcher(None, a.lower().split(), b.lower().split()).ratio() >= 0.5
+    return difflib.SequenceMatcher(None, a.lower().split(), b.lower().split()).ratio() >= least
 
 
 def num(s: str) -> float:
@@ -197,6 +197,9 @@ class Policy:
         st, kind = self.st, a["message_kind"]
         th = st.thread(a["to"])
         out, inn = [m for m in th if m["dir"] == "out"], [m for m in th if m["dir"] == "in"]
+        flat, last = lambda s: " ".join((s or "").lower().split()), max([i for i, m in enumerate(th) if m["dir"] == "in"], default=-1)  # noqa: E731
+        if any(flat(m["body"]) == flat(a["body"]) or (kind == "follow_up" and alike(m["body"] or "", a["body"], 0.8)) for m in th[last + 1:] if m["dir"] == "out"):
+            return Verdict("never", "R6", "this person already has these words from us and wrote nothing since. Write a new, shorter mail with one new and useful point")
         if kind == "reply":
             if not inn:
                 return Verdict("never", "R6", "there is no mail from this person to reply to")

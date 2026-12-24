@@ -52,7 +52,7 @@ def test_lost_answer_without_keys_is_never_repeated_and_the_owner_is_told(tmp_pa
 def test_service_down_then_the_same_mail_can_go(kit):
     kit.mail("e1", "Tell me more")
     kit.market.faults["mail_send"] = "down"
-    assert kit.send()["status"] == "failed"
+    assert kit.send()["status"] == "unknown"  # nothing left; the system sends it again itself with the same key
     assert kit.send()["status"] == "done" and len(kit.market.sent) == 1
 
 

@@ -17,7 +17,7 @@ from typing import Any
 
 from .mcp_util import tool_json
 
-RETRYABLE = re.compile(r"50[0234]|timeout|temporar|unavailable|rate|internal|server error|busy|try again|empty_error", re.I)
+RETRYABLE = re.compile(r"\b50[0234]\b|timeout|timed out|temporar|^unavailable|(?:service|server)(?: is)? unavailable|rate.?limit|too many requests|internal.?(?:server )?error|server (?:error|busy)|empty_error", re.I)  # "the slot is busy" is an answer, not a broken service
 
 
 class WorldError(Exception):
