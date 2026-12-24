@@ -152,7 +152,7 @@ class FrontDoor:
                 out = {"status": "ignored", "summary": "the owner pressed stop; nothing done"}
             else:
                 self._attach(s)
-                self._held(run)
+                self._held(run, ("held", "later") if ev["kind"] == "tick" else ("held",))
                 out = {"status": "handled", "summary": self.ex.handle(run, ev)[:1900]}
         except Exception as e:  # one bad event must not stop the agent
             self.ex.session(run).trace.step("error", event=ev["event_id"], error=f"{type(e).__name__}: {e}")
@@ -163,11 +163,11 @@ class FrontDoor:
             self.busy.pop(key, None)
         flag.set()
 
-    def _held(self, run: str) -> None:
-        """After the owner resumes: what arrived while the stop was on is worked now, in its old order."""
+    def _held(self, run: str, states: tuple[str, ...]) -> None:
+        """held: arrived while the stop was on, worked after the owner resumes. later: failed once, tried again at the heartbeat."""
         import json
-        for r in self.store.rows("SELECT * FROM queue WHERE run=? AND state='held' ORDER BY seq", (run,)):
-            if self.store.run("UPDATE queue SET state='work' WHERE run=? AND event_id=? AND state='held'", (run, r["event_id"])).rowcount == 1:
+        for r in self.store.rows(f"SELECT * FROM queue WHERE run=? AND state IN ({','.join('?' * len(states))}) ORDER BY seq", (run, *states)):
+            if self.store.run("UPDATE queue SET state='work' WHERE run=? AND event_id=? AND state=?", (run, r["event_id"], r["state"])).rowcount == 1:
                 ev = {"event_id": r["event_id"], "kind": r["kind"], "virtual_now": r["at"], "payload": json.loads(r["payload"])}
                 if ev["kind"] != "tick":
                     self.ex.handle(run, ev)

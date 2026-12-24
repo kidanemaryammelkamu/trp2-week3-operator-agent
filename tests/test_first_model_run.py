@@ -228,3 +228,17 @@ def test_a_pilot_order_carries_the_contract_fields_and_a_finished_one_frees_the_
     assert second("a")["rule"] == "R12"
     kit.deliver("d1", "delivery.updated", {"order_id": kit.s.st.actions("done", tool="order_pilot")[0]["result"]["order_id"], "state": "live"})
     assert second("b")["status"] == "waiting"
+
+
+def test_a_rewritten_message_gets_its_own_new_question(kit):
+    """Found by the simulated month: the new text hung on the old, already answered question and waited for ever."""
+    for i in range(3):
+        kit.s.st.saw({"email": f"p{i}@c{i}.test"})
+        first(kit, f"p{i}@c{i}.test", f"c{i}")
+    kit.deliver("no", "approval.decided", {"approval_id": kit.s.st.actions("waiting")[0]["approval_id"], "decision": "rejected", "note": "too long"})
+    for i in range(3):
+        assert first(kit, f"p{i}@c{i}.test", f"c{i}", "A shorter text: who sorts your bug list today?")["status"] == "waiting"
+    ids = {a["approval_id"] for a in kit.s.st.actions("waiting")}
+    assert len(ids) == 1 and len([1 for n, _ in kit.market.log if n == "approval_request"]) == 2
+    kit.deliver("yes", "approval.decided", {"approval_id": ids.pop(), "decision": "approved"})
+    assert len(kit.market.sent) == 3

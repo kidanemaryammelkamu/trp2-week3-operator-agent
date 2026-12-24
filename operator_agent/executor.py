@@ -453,7 +453,7 @@ class Executor:
             state = {"never": "blocked", "wait": "waiting"}.get(v.tier, "sending")
             person = s.st.who(args.get("to") or args.get("person") or "")
             self.store.run("INSERT INTO actions (key,seq,run,agent,tool,args,prospect,person,tier,rule,state,reason,event,at) VALUES (?,(SELECT COALESCE(MAX(seq),0)+1 FROM actions),?,?,?,?,?,?,?,?,?,?,?,?) "
-                           "ON CONFLICT(key) DO UPDATE SET agent=excluded.agent,args=excluded.args,tier=excluded.tier,rule=excluded.rule,state=excluded.state,reason=excluded.reason,event=excluded.event,at=excluded.at",
+                           "ON CONFLICT(key) DO UPDATE SET agent=excluded.agent,args=excluded.args,tier=excluded.tier,rule=excluded.rule,state=excluded.state,reason=excluded.reason,event=excluded.event,at=excluded.at,approval_id=NULL",
                            (key, s.run, agent, tool, json.dumps(args, ensure_ascii=False), args.get("prospect", ""), person, v.tier, v.rule, state, v.reason, ev["event_id"], s.st.now))
             s.trace.step("action", agent=agent, tool=tool, key=key, args=args, tier=v.tier, rule=v.rule, state=state, reason=v.reason, event=ev["event_id"])
             if v.tier == "never":
@@ -565,7 +565,7 @@ class Executor:
         q = {**args, "prospect": args.get("prospect", ""), "what": what, "why": f"{v.rule}: {v.reason}", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: it does not happen, and the prospect stays as it is.",
              "approval_kind": {"send_message": "template", "order_pilot": "pilot_order"}.get(tool, tool), "body": what, "note": what}
         try:
-            res = self._call(s, "request_approval", q, key + "#approval")
+            res = self._call(s, "request_approval", q, key + "#approval:" + tag(what))  # new words are a new question
             self._ledger(key, approval_id=str(pick(res, "approval_id", "request_id", "id") or ""))
             s.trace.step("approval.asked", key=key, result=res)
         except WorldError as e:
