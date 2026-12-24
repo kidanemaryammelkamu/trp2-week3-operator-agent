@@ -525,7 +525,7 @@ class Executor:
     def _read_again(self, s: Session, p: str) -> None:
         """Just before a mail leaves: when our last reading of this record is old, read it again (free, no model). The policy then sees what changed."""
         at = self.store.get(f"read_at:{s.run}", p)
-        if not at or not s.map or "read_prospect" not in s.map.of or when(s.st.now) - when(at) < dt.timedelta(hours=s.st.limit("record_max_age_hours", 12)):
+        if not s.st.people_of(p) or not s.map or "read_prospect" not in s.map.of or (at and when(s.st.now) - when(at) < dt.timedelta(hours=s.st.limit("record_max_age_hours", 12))):
             return
         name, wargs, missing = s.map.fill("read_prospect", {"prospect": p}, "")
         if missing:
@@ -683,8 +683,12 @@ class Executor:
             if not s.map or not s.map.readable(a["tool"]):
                 return {"status": "blocked", "reason": f"{a['tool']} is not a read-only tool of this world"}
             res = s.world.call(a["tool"], a.get("args") or {})
-            s.st.saw(res, next((str(v) for k, v in (a.get("args") or {}).items() if re.search(r"prospect|company|account|deal|^id$", k, re.I)), ""))
-            return {"status": "done", "result": short(res, 6000)}
+            whole = a["tool"] == s.map.of.get("read_prospect")  # the same service under its own name: the same check
+            about = next((str(v) for k, v in (a.get("args") or {}).items() if re.search(r"prospect|company|account|deal|^id$", k, re.I)), "")
+            news = s.st.saw(res, about, full=whole)
+            if news:
+                s.trace.step("record.changed", prospect=about, changes=news)
+            return {"status": "done", **({"changed_since_last_time": news} if news else {}), "result": short(res, 6000)}
         if not s.map or tool not in s.map.of:
             return {"status": "error", "reason": "this world has no tool for it"}
         name, wargs, missing = s.map.fill(tool, a, "")

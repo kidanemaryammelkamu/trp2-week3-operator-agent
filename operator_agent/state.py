@@ -134,7 +134,8 @@ class RunState:
             news = self._compare(about.strip().lower(), found)
         if about:
             self.s.put(f"record:{self.run}", about.strip().lower(), found[:12])
-            self.s.put(f"read_at:{self.run}", about.strip().lower(), self.now)  # when the SOURCE was read, not when a note was written
+            if full:
+                self.s.put(f"read_at:{self.run}", about.strip().lower(), self.now)  # when the whole SOURCE was read and compared, not when a note was written
             self.s.put(f"record_text:{self.run}", about.strip().lower(), json.dumps(data, ensure_ascii=False, default=str)[:4000])
 
         return news
@@ -142,7 +143,7 @@ class RunState:
     def _compare(self, p: str, new: list[dict]) -> list[str]:
         """The same record, read again: who left, and which facts are old now. Our notes follow the source; the old text stays as a replaced version."""
         news, was = [], self.s.get(f"was:{self.run}", p, [])
-        for old in self.s.get(f"full:{self.run}", p, []):
+        for old in self.s.get(f"full:{self.run}", p) or self.people_of(p) or []:
             now = next((n for n in new if set(n["write_to"]) & set(old["write_to"])), None)
             if not now:
                 news.append(f"{old['write_to'][0]} is not in the record any more")
