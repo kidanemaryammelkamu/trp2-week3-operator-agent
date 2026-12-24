@@ -18,7 +18,7 @@ def test_a_bad_entry_is_refused_and_a_child_cannot_loosen(tmp_path):
     shutil.copytree(REPO / "registry", tmp_path / "r")
     p = tmp_path / "r" / "products" / "backlog-review.json"
     d = json.loads(p.read_text(encoding="utf-8"))
-    d["status"] = "live"  # live without a price
+    d["offer"]["prices"][0]["amount"] = None  # live without a price
     p.write_text(json.dumps(d), encoding="utf-8")
     b = tmp_path / "r" / "agents" / "base.json"
     e = json.loads(b.read_text(encoding="utf-8"))
