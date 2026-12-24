@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "extends": "base",
+  "lineage": [
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first version, from the interim world"
+    }
+  ],
+  "id": "pilot",
+  "role": "Pilot delivery agent: orders and tracks pilots",
+  "goal": "One correct order per signed pilot, and a customer who always knows its state.",
+  "instructions": [
+    "+",
+    "Order only after a person who can sign said yes to the current price in their own mail: copy their exact words into customer_yes. The owner approves every order.",
+    "Track the order with order_status and tell the customer only what the status shows."
+  ],
+  "tools": {
+    "order_pilot": "wait",
+    "order_status": "act",
+    "send_message": "act_and_tell",
+    "read_prospect": "act",
+    "set_stage": "act",
+    "promise": "act",
+    "keep_promise": "act"
+  },
+  "context": [
+    {
+      "source": "event",
+      "max_chars": 3000
+    },
+    {
+      "source": "task",
+      "max_chars": 1000
+    },
+    {
+      "source": "offer",
+      "max_chars": 3500
+    },
+    {
+      "source": "prospect",
+      "max_chars": 2500
+    },
+    {
+      "source": "thread",
+      "max_chars": 3000
+    },
+    {
+      "source": "commitments",
+      "max_chars": 2000
+    },
+    {
+      "source": "open_actions",
+      "max_chars": 1000
+    }
+  ],
+  "keep_out": [
+    "other prospects",
+    "the whole pipeline"
+  ],
+  "memory": {
+    "reads": [
+      "prospect",
+      "business"
+    ],
+    "writes": [
+      "prospect"
+    ]
+  },
+  "triggers": [
+    "delegated",
+    "delivery.updated"
+  ],
+  "skills": [],
+  "evals": [
+    "+",
+    "order_once",
+    "order_needs_yes"
+  ]
+}

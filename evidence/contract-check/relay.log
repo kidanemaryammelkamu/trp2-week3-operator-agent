@@ -1,0 +1,12 @@
+2026-12-24 17:23:12 resume: 0 unfinished events
+2026-12-24 17:23:14 connected; waiting for Sim Hours
+2026-12-24 17:32:53 health/describe   -> accepted in 573 ms
+2026-12-24 17:34:09 health/describe   -> accepted in 580 ms
+2026-12-24 17:34:09 call/start_session   -> accepted in 229 ms
+2026-12-24 17:34:10 health/describe   -> accepted in 212 ms
+2026-12-24 17:34:11 call/deliver check-event_id check-kind -> accepted in 946 ms
+2026-12-24 17:34:11 call/status   -> accepted in 222 ms
+2026-12-24 17:34:11 call/stop   -> accepted in 234 ms
+2026-12-24 17:34:11 call/start_session   -> accepted in 207 ms
+2026-12-24 17:34:12 call/deliver check-event_id check-kind -> accepted in 407 ms
+2026-12-24 17:34:12 call/stop   -> accepted in 213 ms

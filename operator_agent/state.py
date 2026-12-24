@@ -1,0 +1,149 @@
+"""Everything true about ONE run, read from the store: time, owner, offer, people, stop, mail threads.
+
+Each shared fact has one home. Agents, the policy and the reports all read it from here.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import re
+from typing import Any
+
+from .memory import Memory
+from .store import Store
+
+
+def when(s: Any) -> dt.datetime:
+    try:
+        d = dt.datetime.fromisoformat(str(s).replace("Z", "+00:00"))
+    except ValueError:
+        return dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def working_days(a: dt.datetime, b: dt.datetime) -> int:
+    """Full working days from a to b (Mon-Fri)."""
+    n, d = 0, a
+    while d + dt.timedelta(days=1) <= b:
+        d += dt.timedelta(days=1)
+        n += d.weekday() < 5
+    return n
+
+
+class RunState:
+    def __init__(self, store: Store, run: str) -> None:
+        self.s, self.run, self.mem = store, run, Memory(store, run)
+
+    # ---- small run facts --------------------------------------------------
+    def fact(self, k: str, default: Any = None) -> Any:
+        return self.s.get(f"run:{self.run}", k, default)
+
+    def set_fact(self, k: str, v: Any) -> None:
+        self.s.put(f"run:{self.run}", k, v)
+
+    @property
+    def now(self) -> str:
+        return self.fact("now", "1970-01-01T00:00:00+00:00")
+
+    def move_clock(self, at: str | None) -> None:
+        """Virtual time only goes forward: a late, reordered event must not turn it back."""
+        if at and when(at) > when(self.now):
+            self.set_fact("now", at)
+
+    @property
+    def stopped(self) -> bool:
+        return bool(self.fact("stopped"))
+
+    # ---- owner and offer --------------------------------------------------
+    def owner(self) -> dict:
+        n = self.mem.get("business", "owner", "entry")
+        return n["value"] if n else {"id": "", "name": "the owner", "goal": {"text": "", "measure": ""}, "rules": [], "voice": [], "limits": {}}
+
+    def limit(self, name: str, default: Any) -> Any:
+        return (self.owner().get("limits") or {}).get(name, default)
+
+    def offer(self) -> list[dict]:
+        return [{**n["value"], "since": n["at"], "note": n["id"]} for n in self.mem.live("business", "offer")]
+
+    def owner_texts(self) -> list[str]:
+        return self.fact("owner_texts", [])
+
+    def add_owner_text(self, text: str) -> None:
+        t = self.owner_texts()
+        if text and text not in t:
+            self.set_fact("owner_texts", t + [text])
+
+    # ---- people -----------------------------------------------------------
+    def know(self, *names: str) -> str:
+        """Tie the names of one person (mail address, person id) together. Returns the main one."""
+        ids = [n.strip().lower() for n in names if n and str(n).strip()]
+        if not ids:
+            return ""
+        main = next((m for i in ids if (m := self.s.get(f"who:{self.run}", i))), ids[0])
+        for i in ids:
+            self.s.put_first(f"who:{self.run}", i, main)
+        return main
+
+    def who(self, name: str) -> str:
+        n = clean_address(name)
+        return self.s.get(f"who:{self.run}", n, n)
+
+    def company_of(self, person: str) -> str:
+        return self.s.get(f"company:{self.run}", self.who(person), "")
+
+    def set_company(self, person: str, company: str) -> None:
+        if person and company:
+            self.s.put(f"company:{self.run}", self.who(person), company.strip().lower())
+
+    def opt_out(self, who: str, scope: str, words: str, source: str) -> None:
+        key = self.who(who)
+        if scope == "company":
+            key = self.company_of(key) or key
+        self.mem.put("prospect", key, "opt_out", f"asked to be left alone ({scope}): {words[:300]}", source, self.now,
+                     {"scope": scope})
+
+    def opted_out(self, *names: str) -> str:
+        """The name that must not be contacted, or ''. Checks the person, the company, the mail domain."""
+        for n in names:
+            if not n:
+                continue
+            p = self.who(n)
+            for k in (p, clean_address(n)):
+                if self.mem.get("prospect", k, "opt_out"):
+                    return k
+            c = self.company_of(p) or n.strip().lower()
+            o = self.mem.get("prospect", c, "opt_out")
+            if o and (o["value"] or {}).get("scope") == "company":
+                return c
+        return ""
+
+    # ---- mail threads -----------------------------------------------------
+    def add_mail(self, person: str, direction: str, mail_id: str, subject: str, body: str, at: str, **extra: Any) -> None:
+        self.mem.put("prospect", self.who(person), f"mail:{mail_id}", body, f"mail {mail_id}", at,
+                     {"dir": direction, "subject": subject, "id": mail_id, **extra})
+
+    def thread(self, person: str) -> list[dict]:
+        ms = [{"at": n["at"], "body": n["text"], **n["value"]} for n in self.mem.live("prospect", self.who(person), "mail:")]
+        return sorted(ms, key=lambda m: when(m["at"]))
+
+    def promises(self, prospect: str | None = None) -> list[dict]:
+        return [n for n in self.mem.live("work", prospect, "promise:") if not n["value"].get("kept")]
+
+    # ---- ledger -----------------------------------------------------------
+    def actions(self, *states: str, tool: str | None = None) -> list[dict]:
+        q, a = "SELECT * FROM actions WHERE run=?", [self.run]
+        if states:
+            q, a = q + f" AND state IN ({','.join('?' * len(states))})", a + list(states)
+        if tool:
+            q, a = q + " AND tool=?", a + [tool]
+        return [{**r, "args": json.loads(r["args"]), "result": json.loads(r["result"]) if r["result"] else None}
+                for r in self.s.rows(q + " ORDER BY seq", tuple(a))]
+
+    def stage(self, prospect: str) -> str:
+        n = self.mem.get("prospect", prospect, "stage")
+        return n["value"]["stage"] if n else "new"
+
+
+def clean_address(name: str) -> str:
+    m = re.search(r"[\w.+-]+@[\w.-]+\w", str(name or ""))
+    return (m.group(0) if m else str(name or "")).strip().lower()

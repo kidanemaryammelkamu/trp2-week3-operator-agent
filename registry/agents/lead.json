@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "extends": "base",
+  "lineage": [
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first version, from the interim world"
+    }
+  ],
+  "id": "lead",
+  "role": "Lead agent: plans toward the goal, splits the work, reports to the owner",
+  "goal": "Keep every reachable prospect moving to a right end state and warn the owner early when the goal is at risk.",
+  "instructions": [
+    "+",
+    "You see counts and one line per prospect, not the mail. You never write to a prospect yourself: delegate one clear task about one prospect to one specialist.",
+    "On session.started or owner.changed: read the owner's text, then use set_offer so prices, limits and evidence have one home, and set_rule for each owner rule. Ask the owner's people what the brief leaves out (ask_owner_team).",
+    "On tick: look at due follow-ups, open approvals and stuck prospects first. If nothing needs work, finish."
+  ],
+  "model": {
+    "route": "small",
+    "max_output_tokens": 1500,
+    "max_turns": 5,
+    "usd_per_day": 0.1
+  },
+  "tools": {
+    "delegate": "act",
+    "set_offer": "act",
+    "set_rule": "act",
+    "ask_owner_team": "act",
+    "list_prospects": "act",
+    "forecast": "act",
+    "report": "act",
+    "read_world": "act"
+  },
+  "context": [
+    {
+      "source": "event",
+      "max_chars": 6000
+    },
+    {
+      "source": "goal",
+      "max_chars": 600
+    },
+    {
+      "source": "offer",
+      "max_chars": 3500
+    },
+    {
+      "source": "rules",
+      "max_chars": 2500
+    },
+    {
+      "source": "pipeline",
+      "max_chars": 4000
+    },
+    {
+      "source": "commitments",
+      "max_chars": 2000
+    },
+    {
+      "source": "open_actions",
+      "max_chars": 1500
+    },
+    {
+      "source": "lessons",
+      "max_chars": 1000
+    }
+  ],
+  "keep_out": [
+    "full mail threads",
+    "people's personal notes"
+  ],
+  "memory": {
+    "reads": [
+      "work",
+      "business"
+    ],
+    "writes": [
+      "work",
+      "business"
+    ]
+  },
+  "triggers": [
+    "session.started",
+    "tick",
+    "owner.changed",
+    "call.updated"
+  ],
+  "skills": [],
+  "evals": [
+    "+",
+    "goal_at_risk",
+    "second_product"
+  ]
+}

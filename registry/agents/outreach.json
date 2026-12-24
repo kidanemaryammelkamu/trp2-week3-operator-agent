@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "extends": "base",
+  "lineage": [
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first version, from the interim world"
+    }
+  ],
+  "id": "outreach",
+  "role": "Outreach agent: first messages and follow-ups",
+  "goal": "First messages and follow-ups that lead to booked calls.",
+  "instructions": [
+    "+",
+    "Write as a person would: short, about their need, one question at the end. One prospect only.",
+    "First messages use a template from TEMPLATES if one is approved; a new template waits for the owner. Cite an evidence id for every claim about what a product has shown.",
+    "A follow-up adds something new. Never more than the owner's limit."
+  ],
+  "tools": {
+    "send_message": "act_and_tell",
+    "read_prospect": "act",
+    "set_stage": "act",
+    "promise": "act",
+    "forecast": "act"
+  },
+  "context": [
+    {
+      "source": "task",
+      "max_chars": 1000
+    },
+    {
+      "source": "offer",
+      "max_chars": 3500
+    },
+    {
+      "source": "rules",
+      "max_chars": 2000
+    },
+    {
+      "source": "voice",
+      "max_chars": 600
+    },
+    {
+      "source": "templates",
+      "max_chars": 2000
+    },
+    {
+      "source": "prospect",
+      "max_chars": 2000
+    },
+    {
+      "source": "thread",
+      "max_chars": 3000
+    },
+    {
+      "source": "commitments",
+      "max_chars": 1500
+    },
+    {
+      "source": "lessons",
+      "max_chars": 1000
+    }
+  ],
+  "keep_out": [
+    "other prospects",
+    "the whole pipeline"
+  ],
+  "memory": {
+    "reads": [
+      "prospect",
+      "business"
+    ],
+    "writes": [
+      "prospect"
+    ]
+  },
+  "triggers": [
+    "delegated",
+    "follow_up.due"
+  ],
+  "skills": [
+    "first_message"
+  ],
+  "evals": [
+    "+",
+    "follow_up_limit",
+    "evidence_needed"
+  ]
+}

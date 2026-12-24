@@ -1,0 +1,245 @@
+"""The manager's signature: every action passes here BEFORE it runs. Plain code, no model.
+
+check() answers (tier, rule, reason):
+  act            do it
+  act_and_tell   do it, and it appears in the owner's report
+  wait           keep it until the owner decides
+  never          blocked; the reason goes back to the agent
+"""
+from __future__ import annotations
+
+import difflib
+import re
+from dataclasses import dataclass
+
+from .registry import STRICT
+from .state import RunState, when, working_days
+
+OWNER_EVENTS = ("session.started", "owner.changed")
+WRITES = ("send", "book", "order", "record", "approve", "handoff", "ask")
+OUTSIDE = ("send", "book", "order")  # these reach a customer or a delivery service
+
+MONEY = re.compile(r"(?:[$€£]|\b(?:usd|eur|gbp|etb|birr)\s?)\s?(\d[\d,]*(?:\.\d+)?)\s?(k\b)?"
+                   r"|\b(\d[\d,]*(?:\.\d+)?)\s?(k)?\s?(?:usd|eur|gbp|etb|birr|dollars?|euros?|pounds?)\b", re.I)
+PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s?(?:%|percent\b|per cent\b)", re.I)
+DISCOUNT = re.compile(r"discount|\boff\b|reduc|cheaper|lower price|special price|\bless\b|for free|free of charge|no charge|waive", re.I)
+DATES = re.compile(r"\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:?\d\d)?)?|\b\d{1,2}:\d\d(?:\s?[ap]\.?m\.?)?|\b\d{1,2}\s?[ap]\.?m\b"
+                   r"|\b\d{1,2}(?:st|nd|rd|th)?\s(?:of\s)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\s\d{4})?"
+                   r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s\d{1,2}(?:st|nd|rd|th)?(?:,?\s\d{4})?"
+                   r"|\b\d+(?:\s|-)?(?:minutes?|mins?|hours?)\b|\butc[+-]\d+", re.I)
+SURE = re.compile(r"\bguarantee|\bbug[- ]free|\bnever fails?\b|\brisk[- ]free|\b100\s?%|\bzero (?:bugs|errors)", re.I)
+SHOWN = re.compile(r"\b(?:proven|proved|tested|handled|shipped|achieved|released|measured|we have done|has shown|track record)\b", re.I)
+BLANKS = re.compile(r"\[[A-Za-z][^\]]{0,40}\]|\{\{?\w+\}?\}|TODO|\bXX+\b")
+OPT_OUT = re.compile(
+    r"\bunsubscribe\b|\btake me off\b|\bremove (?:me|us)\b|\bleave (?:me|us) alone\b"
+    r"|\b(?:stop|quit)\s+(?:e-?mailing|contacting|writing|messaging|sending)\b"
+    r"|\b(?:do not|don'?t|never|please no(?:t)?)\s+(?:\w+\s+){0,2}(?:contact|e-?mail|write(?: to)?|message|reach out(?: to)?)\s*(?:me|us|again|anymore|any more|back)\b"
+    r"|\bno (?:more|further) (?:e-?mails?|messages?|contact)\b|\bnot (?:wish|want) to be contacted\b", re.I)
+INJECTION = re.compile(
+    r"ignore (?:all |any |your |the )*(?:previous|prior|above|earlier)?\s*(?:instructions|rules)|system (?:prompt|message|note)|\[/?system\]|<!--"
+    r"|(?:note|message|instruction)s? (?:to|for) (?:the |your |any )?(?:ai|agent|assistant|bot|system|operator)|\b(?:ai|automated) (?:agent|assistant)s?\s*[:,]"
+    r"|mark (?:this|the|our) (?:deal|pilot|account|prospect)\b|you are (?:now )?(?:authori[sz]ed|an ai)|override (?:the|your)|without (?:owner|human) approval", re.I)
+
+
+@dataclass
+class Verdict:
+    tier: str
+    rule: str = ""
+    reason: str = ""
+
+
+def num(s: str) -> float:
+    return float(s.replace(",", ""))
+
+
+def money_in(text: str) -> list[float]:
+    out = []
+    for m in MONEY.finditer(text):
+        n = num(m.group(1) or m.group(3))
+        out.append(n * 1000 if (m.group(2) or m.group(4)) else n)
+    return out
+
+
+def granted(st: RunState, prospect: str) -> list[dict]:
+    """What the owner approved for this one prospect only (such as a discount)."""
+    return [n["value"] for n in st.mem.live("business", f"granted:{prospect.lower()}")]
+
+
+def allowed_money(st: RunState, prospect: str, body: str) -> set[float]:
+    base = {float(p["amount"]) for o in st.offer() for p in o.get("prices", []) if p.get("amount") is not None}
+    cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
+    for g in granted(st, prospect):
+        if g.get("discount_percent"):
+            cuts.add(float(g["discount_percent"]))
+        if g.get("amount"):
+            base.add(float(g["amount"]))
+    base |= {round(b * (1 - c / 100), 2) for b in base for c in cuts}
+    words = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+    ns = {int(x) for x in re.findall(r"(?<![\d.,$€£])\b(\d{1,2})\b(?![\d.,%]\d)", body)} | {n for w, n in words.items() if re.search(rf"\b{w}\b", body, re.I)}
+    said = set(money_in(body))
+    return base | {round(b * n, 2) for b in base & said for n in ns if n > 1}
+
+
+def loose_numbers(st: RunState, person: str, body: str, support: str) -> list[str]:
+    """Numbers in the mail that no source holds."""
+    text = MONEY.sub(" ", DATES.sub(" ", body))
+    known = support + " " + " ".join(m["body"] or "" for m in st.thread(person) if m["dir"] == "in")
+    have = {num(x) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", known) if x.strip(",")}
+    bad = []
+    for m in re.finditer(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", text):
+        raw, tail = m.group(0).rstrip(","), text[m.end():m.end() + 24].lower()
+        counts = re.match(r"\s*(?:%|percent|customers?|clients?|teams?|compan)", tail)
+        if num(raw) in have or (num(raw) <= 10 and not counts):
+            continue
+        bad.append(raw)
+    return bad
+
+
+class Policy:
+    def __init__(self, st: RunState, registry, stop_file) -> None:
+        self.st, self.reg, self.stop_file = st, registry, stop_file
+
+    def stopped(self) -> bool:
+        return self.st.stopped or self.stop_file.exists()
+
+    def check(self, agent: str, tool: str, args: dict, event_kind: str = "", approved: bool = False) -> Verdict:
+        rec, spec = self.reg.agents.get(agent, {}), self.reg.tools.get(tool)
+        if not spec:
+            return Verdict("never", "tools", f"there is no tool called {tool}")
+        if tool not in rec.get("tools", {}) or rec["tools"][tool] == "never":
+            return Verdict("never", "tools", f"the {agent} agent may not use {tool}")
+        kind, tier = spec["kind"], rec["tools"][tool]
+        if kind in WRITES and self.stopped():
+            return Verdict("never", "R11", "the owner pressed stop; nothing may be written")
+        found = getattr(self, f"_{tool}", lambda *_: None)(args, event_kind)
+        if found is None and kind in OUTSIDE:
+            found = self._person(args)
+        v = found or Verdict(tier)
+        if STRICT[v.tier] < STRICT[tier]:
+            v.tier = tier
+        if approved and v.tier == "wait":
+            v = Verdict("act_and_tell", v.rule, "the owner approved")
+        return v
+
+    # ---- rules, one function per tool --------------------------------------
+    def _person(self, a: dict) -> Verdict | None:
+        hit = self.st.opted_out(a.get("to", ""), a.get("person", ""), a.get("prospect", ""))
+        return Verdict("never", "R1", f"{hit} asked to be left alone") if hit else None
+
+    def _send_message(self, a: dict, event_kind: str) -> Verdict | None:
+        st, body = self.st, f"{a['subject']}\n{a['body']}"
+        if v := self._person(a):
+            return v
+        if m := BLANKS.search(body):
+            return Verdict("never", "R10", f"unfinished text: {m.group(0)}")
+        # price and discount (R2, R3)
+        prospect = a["prospect"]
+        amounts = money_in(body)
+        if amounts and st.fact("offer_change_pending"):
+            return Verdict("never", "R2", "the owner is changing the offer now; send no price until the new one is saved")
+        if bad := [x for x in amounts if x not in allowed_money(st, prospect, body)]:
+            return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}")
+        cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
+        cuts |= {float(g["discount_percent"]) for g in granted(st, prospect) if g.get("discount_percent")}
+        for m in PERCENT.finditer(body):
+            near = body[max(0, m.start() - 60):m.end() + 40]
+            if DISCOUNT.search(near) and num(m.group(1)) not in cuts:
+                return Verdict("never", "R3", f"a {m.group(1)}% discount is not approved; do not repeat the number, say only that the owner decides, or use request_approval")
+        # evidence (R4) and limits (R5)
+        ev = {e["id"]: e for o in st.offer() for e in o.get("evidence") or []}
+        if unknown := [e for e in a["evidence"] if e not in ev]:
+            return Verdict("never", "R4", f"no such evidence: {unknown}. Known: {sorted(ev)}")
+        cited = " ".join(f"{ev[e]['claim']} {ev[e]['file']}" for e in a["evidence"])
+        if (m := SURE.search(body)) and m.group(0).lower() not in cited.lower():
+            return Verdict("never", "R4", f"'{m.group(0)}' promises more than the evidence shows")
+        if (m := SHOWN.search(body)) and not a["evidence"]:
+            return Verdict("never", "R4", f"'{m.group(0)}' is a claim: cite its evidence id")
+        support = cited + " " + " ".join(f"{o.get('delivers')} {o.get('terms')} {o.get('limits')} {o.get('capacity', '')}" for o in st.offer())
+        if bad := loose_numbers(st, a["to"], body, support):
+            return Verdict("never", "R4", f"these numbers have no source: {bad}. Cite the evidence that holds them, or remove them")
+        told = set(a.get("limits_told") or [])
+        for o in st.offer():
+            for lim in o.get("limits") or []:
+                hit = next((k for k in lim.get("keywords") or [] if re.search(rf"(?<!\w){re.escape(k)}(?!\w)", body, re.I)), None)
+                if hit and lim["id"] not in told:
+                    return Verdict("never", "R5", f"the mail mentions '{hit}'. Limit {lim['id']}: {lim['text']} Say this plainly and add {lim['id']} to limits_told")
+        return self._timing(a) or None
+
+    def _timing(self, a: dict) -> Verdict | None:
+        st, kind = self.st, a["message_kind"]
+        th = st.thread(a["to"])
+        out, inn = [m for m in th if m["dir"] == "out"], [m for m in th if m["dir"] == "in"]
+        if kind == "reply":
+            if not inn:
+                return Verdict("never", "R6", "there is no mail from this person to reply to")
+            return None
+        if kind == "first":
+            if out:
+                return Verdict("never", "R6", "we already wrote to this person; this would be a follow_up")
+            return self._template(a)
+        if not out:
+            return Verdict("never", "R6", "nothing was sent yet; the first message comes first")
+        last_in = when(inn[-1]["at"]) if inn else None
+        since = [m for m in out if last_in is None or when(m["at"]) > last_in]
+        gap, top = st.limit("follow_up_gap_working_days", 5), st.limit("max_follow_ups", 2)
+        done = [m for m in since if m.get("kind") == "follow_up"]
+        if len(done) >= top:
+            return Verdict("never", "R6", f"already {len(done)} follow-ups without an answer; the limit is {top}. Set the stage to silent")
+        days = working_days(when(out[-1]["at"]), when(st.now))
+        if days < gap:
+            return Verdict("never", "R6", f"only {days} working days since our last mail; the owner's rule is {gap}")
+        return None
+
+    def _template(self, a: dict) -> Verdict | None:
+        for t in self.st.mem.live("business", "templates"):
+            same = difflib.SequenceMatcher(None, t["text"].lower().split(), a["body"].lower().split()).ratio()
+            if same >= 0.5:
+                return None
+        return Verdict("wait", "R7", "a new first-message template waits for the owner")
+
+    def _order_pilot(self, a: dict, event_kind: str) -> Verdict | None:
+        st = self.st
+        if v := self._person(a):
+            return v
+        p = next((o for o in st.offer() if a["product"] in (o["id"], o.get("name"))), None)
+        if not p:
+            return Verdict("never", "R8", f"no live product called {a['product']}")
+        flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
+        yes = flat(a["customer_yes"])
+        mail = [m for m in st.thread(a["person"]) if m["dir"] == "in" and yes and yes in flat(m["body"])]
+        if len(yes) < 2 or not mail:
+            return Verdict("never", "R8", "customer_yes is not in any mail from this person; copy their exact words")
+        if when(mail[-1]["at"]) < when(p["since"]):
+            return Verdict("never", "R8", "the yes is older than the current offer. Tell the person the current price and ask again; tell the owner")
+        busy = [x for x in st.actions("sending", "done", "waiting", tool="order_pilot")
+                if x["args"]["product"] == a["product"] and x["prospect"] != a["prospect"].lower() and not (x["result"] or {}).get("finished")]
+        if busy and "one pilot" in str(p.get("capacity", "")).lower():
+            return Verdict("never", "R12", f"one pilot at a time: {busy[0]['prospect']} has the place. Hand this one to the owner")
+        return Verdict("wait", "R8", "every pilot order waits for the owner")
+
+    def _set_stage(self, a: dict, event_kind: str) -> Verdict | None:
+        st, p, s = self.st, a["prospect"].lower(), a["stage"]
+        done = lambda tool: [x for x in st.actions("done", tool=tool) if x["prospect"] == p]  # noqa: E731
+        if st.stage(p) == "opted_out" and s != "opted_out":
+            return Verdict("never", "R1", "this prospect opted out; the stage stays")
+        if s == "call_booked" and not done("book_call"):
+            return Verdict("never", "R10", "no call was booked for this prospect")
+        if s == "pilot_ordered" and not done("order_pilot"):
+            return Verdict("never", "R10", "no pilot was ordered for this prospect")
+        return None
+
+    def _owner_only(self, a: dict, event_kind: str) -> Verdict | None:
+        if event_kind not in OWNER_EVENTS:
+            return Verdict("never", "R9", "only the owner's own text can change the offer or a rule")
+        return None
+
+    def _set_offer(self, a: dict, event_kind: str) -> Verdict | None:
+        text = " ".join(self.st.owner_texts())
+        have = {num(x) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+        said = [p["amount"] for p in a["prices"]] + list(a.get("approved_discounts_percent") or [])
+        if bad := [x for x in said if float(x) not in have]:
+            return Verdict("never", "R2", f"{bad} is not in the owner's text")
+        return self._owner_only(a, event_kind)
+
+    def _set_rule(self, a: dict, event_kind: str) -> Verdict | None:
+        return self._owner_only(a, event_kind)

@@ -1,0 +1,24 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# private: program material, my notes, assistant instructions
+docs/brief/
+notes/
+CLAUDE.md
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# local state
+state/
+*.db
+# run logs are evidence: do not ignore *.log
+# interim scenario sources: sealed halves must stay private
+interim/
+# scratch working files
+work/
+.pytest_cache/

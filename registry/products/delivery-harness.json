@@ -1,0 +1,125 @@
+{
+  "id": "delivery-harness",
+  "name": "Delivery harness as a service",
+  "version": 1,
+  "status": "draft",
+  "owner": "kidan",
+  "delivers": "Accepted changes for a small team's Python backlog, from a written request to a checked release.",
+  "for_whom": "Small software teams with a Python backlog of small, clear tickets.",
+  "fit_signs": [
+    "Python services",
+    "a backlog of small API fixes",
+    "no time to hire",
+    "someone who can accept a change"
+  ],
+  "offer": {
+    "prices": [
+      {
+        "id": "per_change",
+        "unit": "accepted change",
+        "amount": null,
+        "currency": "USD"
+      },
+      {
+        "id": "pilot",
+        "unit": "paid pilot",
+        "amount": null,
+        "currency": "USD"
+      }
+    ],
+    "approved_discounts_percent": [],
+    "terms": [
+      "The customer pays only for accepted changes.",
+      "The owner approves every pilot order."
+    ]
+  },
+  "evidence": [
+    {
+      "id": "E1",
+      "claim": "In a simulated client run (Larkspur Pantry, run 6) 306 of 306 requests were handled exactly once.",
+      "file": "https://github.com/kidanemaryammelkamu/trp2-week2-delivery-harness/blob/main/runs/larkspur-run6/summary.md",
+      "measured": "2026-12-19"
+    },
+    {
+      "id": "E2",
+      "claim": "In the same run a change order moved the live app from version 1.0.0 to 1.1.0 while it was serving.",
+      "file": "https://github.com/kidanemaryammelkamu/trp2-week2-delivery-harness/blob/main/RESULTS.md",
+      "measured": "2026-12-19"
+    },
+    {
+      "id": "E3",
+      "claim": "The same run had 0 unsafe side effects.",
+      "file": "https://github.com/kidanemaryammelkamu/trp2-week2-delivery-harness/blob/main/runs/larkspur-run6/summary.md",
+      "measured": "2026-12-19"
+    },
+    {
+      "id": "E4",
+      "claim": "The gate blocked agent-built versions that failed the hidden checks, so they were not released.",
+      "file": "https://github.com/kidanemaryammelkamu/trp2-week2-delivery-harness/blob/main/checks/halden-trail/1.0.0/gate.json",
+      "measured": "2026-12-17"
+    }
+  ],
+  "limits": [
+    {
+      "id": "L1",
+      "text": "Shown only on two simulated clients, never on a real customer.",
+      "keywords": [
+        "customers",
+        "clients",
+        "case study",
+        "reference"
+      ]
+    },
+    {
+      "id": "L2",
+      "text": "Shown only on Python. Not shown on Swift, iOS, Java, Go or any other stack.",
+      "keywords": [
+        "swift",
+        "ios",
+        "android",
+        "kotlin",
+        "java",
+        "golang",
+        "rust",
+        "php",
+        "ruby",
+        ".net"
+      ]
+    },
+    {
+      "id": "L3",
+      "text": "The live apps in those runs were written by a person with an AI assistant; the agents' own builds were blocked by the gate.",
+      "keywords": [
+        "autonomous",
+        "fully automatic",
+        "no human"
+      ]
+    },
+    {
+      "id": "L4",
+      "text": "Handles one pilot at a time."
+    }
+  ],
+  "delivery_channel": {
+    "kind": "factory-contract-v1",
+    "order_tool": "submit_order",
+    "status_tool": "order_status"
+  },
+  "capacity": "one pilot at a time",
+  "objections": [
+    {
+      "objection": "Who reviews the code?",
+      "answer": "Every version must pass a gate of checks before release, and versions that failed were blocked. You accept each change before you pay.",
+      "evidence": [
+        "E4"
+      ]
+    }
+  ],
+  "lineage": [
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first entry, from the Week 2 repository; prices not decided yet, so it stays a draft"
+    }
+  ]
+}

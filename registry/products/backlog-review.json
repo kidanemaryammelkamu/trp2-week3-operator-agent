@@ -1,0 +1,58 @@
+{
+  "id": "backlog-review",
+  "name": "Backlog review",
+  "version": 1,
+  "status": "draft",
+  "owner": "kidan",
+  "delivers": "A written review of a team's backlog: which tickets the harness could take and which it could not, with the reason.",
+  "for_whom": "Teams that are not sure their backlog fits the harness.",
+  "fit_signs": [
+    "an unsorted backlog",
+    "mixed languages",
+    "not ready for a pilot"
+  ],
+  "offer": {
+    "prices": [
+      {
+        "id": "review",
+        "unit": "written review",
+        "amount": null,
+        "currency": "USD"
+      }
+    ],
+    "approved_discounts_percent": [],
+    "terms": [
+      "The owner writes and delivers the review by hand."
+    ]
+  },
+  "evidence": [
+    {
+      "id": "B1",
+      "claim": "The harness has an analyse and a plan stage that turn a request into tickets.",
+      "file": "https://github.com/kidanemaryammelkamu/trp2-week2-delivery-harness/blob/main/harness/stages.py",
+      "measured": "2026-12-19"
+    }
+  ],
+  "limits": [
+    {
+      "id": "BL1",
+      "text": "It is advice, not finished code."
+    },
+    {
+      "id": "BL2",
+      "text": "Not sold to a customer before."
+    }
+  ],
+  "delivery_channel": {
+    "kind": "owner-by-hand"
+  },
+  "capacity": "two reviews a week",
+  "objections": [],
+  "lineage": [
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "second product, to show a new product is a new entry"
+    }
+  ]
+}

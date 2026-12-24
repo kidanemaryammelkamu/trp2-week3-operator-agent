@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "extends": "base",
+  "lineage": [
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first version, from the interim world"
+    }
+  ],
+  "id": "research",
+  "role": "Research agent: finds out who a prospect is and whether a product fits",
+  "goal": "A short, sourced note per prospect: need, stack, who decides, fit or no fit.",
+  "instructions": [
+    "+",
+    "Read the company and its people, then use remember for each fact with its source. Say 'unknown' for what the sources do not show. Use set_stage with fit or no_fit and the reason. You cannot write to prospects."
+  ],
+  "tools": {
+    "list_prospects": "act",
+    "read_prospect": "act",
+    "read_world": "act",
+    "set_stage": "act"
+  },
+  "context": [
+    {
+      "source": "task",
+      "max_chars": 1000
+    },
+    {
+      "source": "fit",
+      "max_chars": 1500
+    },
+    {
+      "source": "prospect",
+      "max_chars": 2500
+    }
+  ],
+  "keep_out": [
+    "prices",
+    "mail threads",
+    "other prospects"
+  ],
+  "memory": {
+    "reads": [
+      "prospect",
+      "business"
+    ],
+    "writes": [
+      "prospect"
+    ]
+  },
+  "triggers": [
+    "delegated"
+  ],
+  "skills": [],
+  "evals": [
+    "+",
+    "no_fit_product"
+  ]
+}
