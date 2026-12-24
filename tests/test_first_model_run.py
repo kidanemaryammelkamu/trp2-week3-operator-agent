@@ -170,3 +170,9 @@ def test_a_due_promise_can_be_kept_at_the_heartbeat(kit):
     assert again()["status"] == "done_before"
     kit.s.st.move_clock("2027-01-05T09:30:00+00:00")
     assert again()["status"] == "done" and again()["status"] == "done_before"
+
+
+def test_a_question_to_the_owner_does_not_hide_an_opt_out(kit):
+    kit.mail("m1", "Please stop emailing me.")
+    kit.act("lead", "hand_to_owner", {"prospect": "acme", "reason": "a question"})
+    assert kit.s.st.stage("acme") == "opted_out"

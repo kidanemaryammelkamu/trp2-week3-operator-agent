@@ -496,7 +496,7 @@ class Executor:
                 self._stage(s, p, "contacted", f"first message to {args['to']}")
         elif tool == "set_stage":
             self._stage(s, p, args["stage"], args["reason"])
-        elif tool == "hand_to_owner" and p:
+        elif tool == "hand_to_owner" and p and st.stage(p) not in ("opted_out", "declined", "call_booked", "pilot_ordered"):  # a question must not hide an end state
             self._stage(s, p, "handed_to_owner", args["reason"])
         elif tool == "order_pilot":  # the price of an approved order stays true for this customer when the offer changes later
             price = next((x.get("amount") for o in st.offer() if args["product"] in (o["id"], o.get("name")) for x in o.get("prices", []) if x["id"] == args.get("price_id", "pilot")), None)
