@@ -235,6 +235,8 @@ class Policy:
         done = lambda tool: [x for x in st.actions("done", tool=tool) if x["prospect"] == p]  # noqa: E731
         if st.stage(p) == "opted_out" and s != "opted_out":
             return Verdict("never", "R1", "this prospect opted out; the stage stays")
+        if s == "contacted" and not done("send_message"):
+            return Verdict("never", "R10", "no message has left for this prospect yet; the stage changes by itself when it does")
         if s == "call_booked" and not done("book_call"):
             return Verdict("never", "R10", "no call was booked for this prospect")
         if s == "pilot_ordered" and not done("order_pilot"):

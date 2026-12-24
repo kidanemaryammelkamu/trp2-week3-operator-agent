@@ -1,11 +1,16 @@
 {
-  "version": 1,
+  "version": 2,
   "extends": "base",
   "lineage": [
     {
       "date": "2026-12-24",
       "by": "owner",
       "why": "first version, from the interim world"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "second real-model run: it parked a good prospect with the owner; an unknown fact belongs in its note"
     }
   ],
   "id": "research",
@@ -19,7 +24,8 @@
     "list_prospects": "act",
     "read_prospect": "act",
     "read_world": "act",
-    "set_stage": "act"
+    "set_stage": "act",
+    "hand_to_owner": "never"
   },
   "context": [
     {

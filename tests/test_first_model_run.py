@@ -82,3 +82,17 @@ def test_a_promise_in_a_mail_is_saved_by_code(kit):
 def test_our_own_approved_price_can_be_saved_at_the_start_but_not_another_one(kit):
     offer = lambda n: kit.act("lead", "set_offer", {"product": "backlog-review", "name": "Review", "delivers": "A review", "prices": [{"id": "review", "unit": "review", "amount": n, "currency": "USD"}]}, kind="session.started")  # noqa: E731
     assert offer(77)["status"] == "done" and offer(78)["rule"] == "R2"
+
+
+def test_a_waiting_message_is_not_a_sent_message(kit):
+    kit.s.st.saw(ACME, "acme")
+    first(kit)
+    stage = lambda: kit.act("outreach", "set_stage", {"prospect": "acme", "stage": "contacted", "reason": "first message sent"})  # noqa: E731
+    assert stage()["rule"] == "R10"
+    kit.deliver("yes", "approval.decided", {"approval_id": kit.s.st.actions("waiting")[0]["approval_id"], "decision": "approved"})
+    assert kit.s.st.stage("acme") == "contacted" and len(kit.market.sent) == 1
+
+
+def test_research_cannot_park_a_prospect_with_the_owner(kit):
+    assert kit.act("research", "hand_to_owner", {"prospect": "acme", "reason": "tracker not read"})["status"] == "blocked"
+    assert kit.s.st.stage("acme") == "new"
