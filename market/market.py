@@ -207,6 +207,9 @@ class Market:
                 return  # they write by themselves on that day
             d["step"][who], i = i + 1, i + 1
             step = p["story"][i] if i < len(p["story"]) else None
+        if not step and i and p["story"][i - 1].get("call") and not any(x["person"].lower() == who for x in d["calls"]) and d["asked_time"].get(who, 0) < 4 and any(named(s, body) for s in self.slots()):
+            d["asked_time"][who], i = 4, i - 1  # their time was taken: they choose again, once
+            step = {**p["story"][i], "say": "No problem."}
         if not step:
             return
         asked = " ".join(q for q in re.findall(r"[^.!?\n]*\?", body))
@@ -217,10 +220,10 @@ class Market:
                 told.append(n)
                 lines.append(f["say"])
         if step.get("call"):
-            free = self.slots()
+            free = [s for s in self.slots() if s > self.at(d["slot"] + step["after"] + 1)]
             t = next((s for s in free if named(s, body)), None)
             if not t and not d["asked_time"].get(who):
-                d["asked_time"][who] = True
+                d["asked_time"][who] = 1
                 text = step["say"] + " Which times are free?"
                 self._post(d["slot"] + step["after"], who, " ".join([text, *lines]), f"{p['id']}-{len(d['sent'])}")
                 return

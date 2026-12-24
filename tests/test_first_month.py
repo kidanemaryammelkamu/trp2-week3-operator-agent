@@ -1,0 +1,97 @@
+"""What the first simulated month with a real model taught us (24 Dec). Each test is one weakness from its records. No model, no network."""
+from conftest import GOOD
+from small_market import S, tool
+
+ACME = {"prospect_id": "acme", "about": "About 140 open tickets", "people": [{"name": "Ana Bell", "email": "ana@acme.test", "role": "CTO"}]}
+YES = "Yes, let's start the pilot. I can sign."
+
+
+def order(kit, person, prospect="acme", eid="o"):
+    return kit.act("pilot", "order_pilot", {"prospect": prospect, "person": person, "product": "delivery-harness", "scope": "3 fixes", "customer_yes": YES}, eid=eid)
+
+
+def test_a_name_finds_the_person_for_an_order_and_a_mail(kit):
+    kit.s.st.saw(ACME, "acme")
+    kit.mail("m1", YES)
+    assert order(kit, "Ana Bell")["status"] == "waiting"
+    assert kit.act("conversation", "send_message", {"to": "Ana Bell", "prospect": "acme", "message_kind": "reply", "subject": "Re", "body": "Thank you.", "evidence": []}, "mail.received")["status"] == "done"
+    assert kit.market.sent[-1]["to"] == "ana@acme.test"
+
+
+def test_forget_and_opt_out_by_name_reach_the_right_person(kit):
+    kit.script["conversation"] = [{"tool": "forget_person", "args": {"who": "Nils Berg", "prospect": "acme"}}]
+    kit.mail("m1", "Please delete everything about me.")  # no record was read: the name leads nowhere, so it is the writer of the mail
+    assert kit.s.st.opted_out("ana@acme.test") and not [n for n in kit.s.st.mem.dump() if n["subject"] == "ana@acme.test" and n["text"] and n["k"] != "opt_out"]
+
+
+def test_booked_is_said_only_after_a_booking(kit):
+    kit.mail("m1", "Thursday works.")
+    assert kit.send("Booked: Thursday 7 January at 10:00 UTC.")["rule"] == "R10"
+    assert kit.send("Sorry, this time is not booked yet, it is gone. Is Tuesday fine?", eid="e2")["status"] == "done"
+    kit.act("conversation", "book_call", {"prospect": "acme", "person": "ana@acme.test", "slot": "2027-01-06T10:00:00+00:00"})
+    kit.mail("m2", "And now?")
+    assert kit.send("Booked: Wednesday 6 January at 10:00 UTC.")["status"] == "done"
+
+
+def test_an_order_is_with_the_owner_only_when_it_exists(kit):
+    kit.mail("m1", YES)
+    assert kit.send("Your yes to the pilot is with the owner.")["rule"] == "R10"
+    order(kit, "ana@acme.test")
+    assert kit.send("Your yes to the pilot is with the owner.")["status"] == "done"
+
+
+def test_no_promise_but_a_plain_no_guarantee_is_allowed(kit):
+    kit.mail("m1", "Can you guarantee zero bugs?")
+    assert kit.send("Yes, we guarantee it.")["rule"] == "R4"
+    assert kit.send("No, we cannot guarantee that.")["status"] == "done"
+
+
+def test_a_number_from_their_own_record_is_fine_and_our_ids_leave_the_text(kit):
+    kit.s.st.saw(ACME, "acme")
+    kit.mail("m1", "Hello")
+    assert kit.send("You have about 140 open tickets (L1, L2).")["status"] == "done"
+    assert kit.market.sent[-1]["body"] == "You have about 140 open tickets."
+    kit.mail("m2", "Hello again")
+    assert kit.send("See L2 for this.")["rule"] == "R10" and kit.send("You have 141 tickets.")["rule"] == "R4"
+
+
+def test_the_owner_gets_one_question_not_one_every_day(kit):
+    hand = lambda e: kit.act("lead", "hand_to_owner", {"prospect": "acme", "reason": "patient data"}, eid=e)  # noqa: E731
+    kit.mail("m1", "Do you see patient data?")
+    assert hand("d1")["status"] == "done" and hand("d2")["status"] == "blocked"
+    kit.mail("m2", "Any news?", at="2027-01-05T10:00:00+00:00")
+    kit.s.st.move_clock("2027-01-06T10:00:00+00:00")
+    assert hand("d3")["status"] == "done"
+
+
+def test_silence_is_closed_by_code_without_a_model(kit):
+    kit.mail("m0", "Hi")
+    kit.send("Hello Ana, thank you.")
+    for d in ("11", "18"):
+        kit.s.st.move_clock(f"2027-01-{d}T10:00:00+00:00")
+        assert kit.send(f"One more idea for week {d}".replace("11", "two").replace("18", "three"), kind="follow_up", agent="outreach", evkind="tick")["status"] == "done"
+    kit.asked.clear()
+    kit.deliver("t9", "tick", {}, "2027-01-25T10:00:00+00:00")
+    assert kit.s.st.stage("acme") == "silent" and not kit.asked
+
+
+def test_the_next_customer_is_remembered_when_the_pilot_place_is_free(kit):
+    kit.mail("m1", YES)
+    order(kit, "ana@acme.test")
+    kit.deliver("yes", "approval.decided", {"approval_id": kit.s.st.actions("waiting")[0]["approval_id"], "decision": "approved"})
+    kit.mail("m2", YES, frm="bo@other.test", company="other")
+    assert order(kit, "bo@other.test", "other", "o2")["rule"] == "R12" and not any("place is free" in x for x in kit.ex.due(kit.s))
+    kit.deliver("d1", "delivery.updated", {"order_id": kit.s.st.actions("done", tool="order_pilot")[0]["result"]["order_id"], "state": "live"})
+    assert any(x.startswith("other: the pilot place is free") for x in kit.ex.due(kit.s))
+
+
+def test_what_the_owners_people_say_enters_the_rules_every_agent_reads(kit):
+    from operator_agent.context import Context
+    kit.market._tools = [*kit.market._tools, tool("ask_person", ["person_id", "question"], person_id={"type": "string", "enum": ["rahel"]}, question=S)]
+    call = kit.market.call
+    kit.market.call = lambda n, a, **k: {"answer": "No calls on Friday."} if n == "ask_person" else call(n, a, **k)
+    kit.s.attach(kit.market)
+    assert kit.act("lead", "ask_owner_team", {"question": "Which days are calls?"})["status"] == "done"
+    text, _ = Context(kit.s.st, {"kind": "tick"}, "acme", "ana@acme.test").build(kit.reg.agents["conversation"]["context"])
+    assert "No calls on Friday." in text
+    assert GOOD

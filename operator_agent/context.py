@@ -68,7 +68,8 @@ class Context:
         return "\n".join(j({k: o.get(k) for k in ("id", "delivers", "for_whom", "fit_signs", "limits") if o.get(k)}) for o in self.st.offer())
 
     def _rules(self) -> str:
-        return "\n".join(f"{r['id']}: {r['text']}" for r in self.st.owner().get("rules") or [])
+        team = [f"- {n['text']}" for n in self.st.mem.live("business", "owner_team")]
+        return "\n".join([f"{r['id']}: {r['text']}" for r in self.st.owner().get("rules") or []] + (["What the owner's people told us (these are rules too):", *team] if team else []))
 
     def _prospect(self) -> str:
         ns = [n for s in dict.fromkeys([self.prospect, self.person]) if s for n in self.st.mem.live("prospect", s) if not n["k"].startswith("mail:")]
@@ -93,7 +94,8 @@ class Context:
         return "\n".join(f"- {a['tool']} for {a['prospect']}: {a['state']} ({a['reason']})" for a in rows)
 
     def _templates(self) -> str:
-        return "\n".join(f"{t['k']}: {t['text']}" for t in self.st.mem.live("business", "templates")) or "none approved yet: write a good first message; the owner will check it"
+        ts = self.st.mem.live("business", "templates")
+        return ("The owner approved these words for EVERY prospect. Use one: change the name and the detail about the company, keep the rest. Do not ask the owner again.\n" + "\n".join(f"{t['k']}: {t['text']}" for t in ts)) if ts else "none approved yet: write a good first message; the owner will check it"
 
     def _lessons(self) -> str:
         return notes(self.st.mem.live("work", "lessons"))

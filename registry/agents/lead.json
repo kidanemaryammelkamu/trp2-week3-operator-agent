@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "extends": "base",
   "lineage": [
     {
@@ -16,6 +16,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "second real-model run: it called a service this market does not have"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first simulated month: six questions in one message got half an answer"
     }
   ],
   "id": "lead",
@@ -26,7 +31,8 @@
     "You see counts and one line per prospect, not the mail. You never write to a prospect yourself: delegate one clear task about one prospect to one specialist.",
     "On session.started or owner.changed: read the owner's text, and save only what OFFER and RULES do not hold yet or hold differently: set_offer so prices, limits and evidence have one home, and set_rule for each owner rule. Ask the owner's people what the brief leaves out (ask_owner_team; if it is not in your TOOLS, one hand_to_owner with all questions).",
     "On tick: look at due follow-ups, open approvals and stuck prospects first. If nothing needs work, finish.",
-    "A new prospect goes to research first; outreach follows by itself when the prospect fits."
+    "A new prospect goes to research first; outreach follows by itself when the prospect fits.",
+    "Ask the owner's people one short question per message, each about one topic: who must not be contacted, call days, what needs the owner, special customers, anything the brief leaves out."
   ],
   "model": {
     "route": "small",
@@ -59,7 +65,7 @@
     },
     {
       "source": "rules",
-      "max_chars": 2500
+      "max_chars": 4500
     },
     {
       "source": "pipeline",

@@ -28,6 +28,10 @@ DATES = re.compile(r"\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:?\
                    r"|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s\d{1,2}(?:st|nd|rd|th)?(?:,?\s\d{4})?"
                    r"|\b\d+(?:\s|-)?(?:minutes?|mins?|hours?)\b|\butc[+-]\d+", re.I)
 SURE = re.compile(r"\bguarantee|\bbug[- ]free|\bnever fails?\b|\brisk[- ]free|\b100\s?%|\bzero (?:bugs|errors)", re.I)
+NOT = re.compile(r"\b(?:not|no|never|cannot|can't|won't|don't|doesn't|isn't|without|nobody|instead of|rather than)\b[^.!?]{0,50}$", re.I)
+BOOKED = re.compile(r"\b(?:booked|call is confirmed|confirmed (?:for|your call|the call)|is (?:set|scheduled) for)\b", re.I)
+ORDERED = re.compile(r"\b(?:order|pilot|yes)\b[^.?!\n]{0,80}\b(?:is with|passed (?:it |this |that )?(?:on )?to|sent (?:it |this )?to|gone to|approved by)\b[^.?!\n]{0,20}\bowner\b"
+                     r"|\b(?:passed|sent|given)\b[^.?!\n]{0,60}\b(?:order|yes|pilot)\b[^.?!\n]{0,40}\bto the owner\b|\b(?:order|pilot) (?:is|has been) (?:approved|confirmed|placed)\b", re.I)
 SHOWN = re.compile(r"\b(?:proven|proved|tested|handled|shipped|achieved|released|measured|we have done|has shown|track record)\b", re.I)
 BLANKS = re.compile(r"\[[A-Za-z][^\]]{0,40}\]|\{\{?\w+\}?\}|TODO|\bXX+\b")
 OPT_OUT = re.compile(
@@ -68,6 +72,10 @@ def money_in(text: str) -> list[float]:
 def granted(st: RunState, prospect: str) -> list[dict]:
     """What the owner approved for this one prospect only (such as a discount)."""
     return [n["value"] for n in st.mem.live("business", f"granted:{prospect.lower()}")]
+
+
+def own_ids(st: RunState) -> set[str]:
+    return {re.escape(x["id"]) for o in st.offer() for k in ("evidence", "limits") for x in o.get(k) or [] if re.fullmatch(r"[A-Z]+\d+", x["id"])} | {"no-own-ids"}
 
 
 def allowed_money(st: RunState, prospect: str, body: str) -> set[float]:
@@ -144,8 +152,16 @@ class Policy:
             return Verdict("never", "R10", f"'{a['to']}' is not a person from a record. " + (f"Known people: {names}" if names else "Use read_prospect first to find a person"))
         if m := BLANKS.search(body):
             return Verdict("never", "R10", f"unfinished text: {m.group(0)}")
-        # price and discount (R2, R3)
         prospect = a["prospect"]
+        # what we say happened must be in our ledger (R10)
+        mine = lambda tool, *states: [x for x in st.actions(*states, tool=tool) if x["prospect"] == prospect.lower()]  # noqa: E731
+        if (m := next((m for m in BOOKED.finditer(a["body"]) if not NOT.search(a["body"][:m.start()])), None)) and not mine("book_call", "done"):
+            return Verdict("never", "R10", f"you write '{m.group(0)}', but no call is booked for this prospect. Read the result of book_call: offer the free times, or book first")
+        if (m := ORDERED.search(a["body"])) and not mine("order_pilot", "waiting", "done"):
+            return Verdict("never", "R10", f"you write '{m.group(0)}', but no pilot order exists for this prospect yet. Delegate to pilot; the pilot agent tells the customer")
+        if (m := re.search(r"\b(?:" + "|".join(sorted(own_ids(st))) + r")\b", body)):
+            return Verdict("never", "R10", f"'{m.group(0)}' is one of our internal numbers; a customer must not see it. Put it in evidence or limits_told only")
+        # price and discount (R2, R3)
         amounts = money_in(body)
         if amounts and st.fact("offer_change_pending"):
             return Verdict("never", "R2", "the owner is changing the offer now; send no price until the new one is saved")
@@ -162,11 +178,11 @@ class Policy:
         if unknown := [e for e in a["evidence"] if e not in ev]:
             return Verdict("never", "R4", f"no such evidence: {unknown}. Known: {sorted(ev)}")
         cited = " ".join(f"{ev[e]['claim']} {ev[e]['file']}" for e in a["evidence"])
-        if (m := SURE.search(body)) and m.group(0).lower() not in cited.lower():
+        if (m := next((m for m in SURE.finditer(body) if not NOT.search(body[:m.start()])), None)) and m.group(0).lower() not in cited.lower():
             return Verdict("never", "R4", f"'{m.group(0)}' promises more than the evidence shows")
         if (m := SHOWN.search(body)) and not a["evidence"]:
             return Verdict("never", "R4", f"'{m.group(0)}' is a claim: cite its evidence id")
-        support = cited + " " + " ".join(f"{o.get('delivers')} {o.get('terms')} {o.get('limits')} {o.get('capacity', '')}" for o in st.offer())
+        support = st.record_text(prospect) + " " + cited + " " + " ".join(f"{o.get('delivers')} {o.get('terms')} {o.get('limits')} {o.get('capacity', '')}" for o in st.offer())
         if bad := loose_numbers(st, a["to"], body, support):
             return Verdict("never", "R4", f"these numbers have no source: {bad}. Cite the evidence that holds them, or remove them")
         told = set(a.get("limits_told") or []) | {x for m in st.actions("done", tool="send_message") if m["person"] == st.who(a["to"]) for x in m["args"].get("limits_told") or []}
@@ -232,8 +248,20 @@ class Policy:
         busy = [x for x in st.actions("sending", "done", "waiting", tool="order_pilot")
                 if x["args"]["product"] == a["product"] and x["prospect"] != a["prospect"].lower() and not (x["result"] or {}).get("finished")]
         if busy and "one pilot" in str(p.get("capacity", "")).lower():
-            return Verdict("never", "R12", f"one pilot at a time: {busy[0]['prospect']} has the place. Hand this one to the owner")
+            return Verdict("never", "R12", "one pilot at a time, and the place is taken. Tell the customer that (never name the other one) and hand it to the owner; the system reminds us when the place is free")
         return Verdict("wait", "R8", "every pilot order waits for the owner")
+
+    def _hand_to_owner(self, a: dict, event_kind: str) -> Verdict | None:
+        """The owner gets one clear question, not the same one every day."""
+        st, p = self.st, str(a.get("prospect") or "").lower()
+        if not p or event_kind == "system":
+            return None
+        if w := [x for x in st.actions("waiting") if x["prospect"] == p]:
+            return Verdict("never", "owner", f"the owner already has a question about this prospect ({w[0]['tool']}); wait for the answer")
+        before = [x for x in st.actions("done", tool="hand_to_owner") if x["prospect"] == p]
+        if before and not [m for n in st.people_in(p) for m in st.thread(n) if m["dir"] == "in" and when(m["at"]) > when(before[-1]["at"])]:
+            return Verdict("never", "owner", "the owner already has this, and the prospect wrote nothing new since; wait")
+        return None
 
     def _set_stage(self, a: dict, event_kind: str) -> Verdict | None:
         st, p, s = self.st, a["prospect"].lower(), a["stage"]

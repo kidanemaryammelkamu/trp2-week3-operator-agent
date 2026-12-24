@@ -239,6 +239,9 @@ class WorldMap:
                 if v is None:
                     continue
             out[p] = v
+        for p in need:
+            if p not in out and len((props.get(p) or {}).get("enum") or []) == 1:
+                out[p] = props[p]["enum"][0]
         return name, out, [p for p in need if p not in out]
 
     def readable(self, name: str) -> bool:

@@ -39,6 +39,8 @@ def dummy(system: str, user: str, m: dict) -> dict:
         if g := re.search(r"(\w+day) (\d+) (\w+) at (\d\d):00 UTC works", text):
             mon = {"January": "01", "February": "02"}[g[3]]
             do("book_call", prospect=p, person=m["person"], slot=f"2027-{mon}-{int(g[2]):02}T{g[4]}:00:00+00:00")
+        elif re.search(r"delete everything|leave us out|do not want to hear", text):
+            do("record_opt_out", who=m["person"], prospect=p, scope="person", words=text[:80])
         elif re.search(r"not interested|no for now|Not for us|Then no|not for us|Good luck|wrong address|Skip us|not now", text):
             do("set_stage", prospect=p, stage="declined", reason="clear no")
         elif re.search(r"I can sign|I decide alone", text):

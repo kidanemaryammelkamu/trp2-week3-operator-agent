@@ -86,6 +86,8 @@ class RunState:
 
     def who(self, name: str) -> str:
         n = clean_address(name)
+        if len(same := self.s.get(f"names:{self.run}", n, [])) == 1:  # a name that only one person has
+            n = same[0]
         return self.s.get(f"who:{self.run}", n, n)
 
     def company_of(self, person: str) -> str:
@@ -118,12 +120,26 @@ class RunState:
         for f in found:
             for i in f["write_to"]:
                 self.s.put(f"people:{self.run}", i, about or True)
+            f["write_to"].sort(key=lambda i: "@" not in i)
+            name = next((str(v).strip().lower() for k, v in f.items() if "name" in k.lower()), "")
+            if name and " " in name:
+                old = self.s.get(f"names:{self.run}", name, [])
+                if not set(old) & set(f["write_to"]):
+                    self.s.put(f"names:{self.run}", name, [*old, f["write_to"][0]])
         if about:
             self.s.put(f"record:{self.run}", about.strip().lower(), found[:12])
+            self.s.put(f"record_text:{self.run}", about.strip().lower(), json.dumps(data, ensure_ascii=False, default=str)[:4000])
+
+    def record_text(self, prospect: str) -> str:
+        return self.s.get(f"record_text:{self.run}", prospect.strip().lower(), "")
 
     def people_of(self, prospect: str) -> list[dict] | None:
         """People named in this prospect's record; None when nobody read the record yet."""
         return self.s.get(f"record:{self.run}", prospect.strip().lower())
+
+    def people_in(self, prospect: str) -> list[str]:
+        """Everybody at this company we had mail with."""
+        return sorted({n["subject"] for n in self.mem.live("prospect", None, "mail:") if self.company_of(n["subject"]) == prospect.lower()})
 
     def is_known(self, name: str, prospect: str) -> bool:
         n = clean_address(name)

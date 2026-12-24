@@ -1,11 +1,16 @@
 {
-  "version": 1,
+  "version": 2,
   "extends": "base",
   "lineage": [
     {
       "date": "2026-12-24",
       "by": "owner",
       "why": "first version, from the interim world"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "first simulated month: first mails were too long and it reported stages by hand"
     }
   ],
   "id": "outreach",
@@ -15,7 +20,8 @@
     "+",
     "Write as a person would: short, about their need, one question at the end. One prospect only.",
     "First messages use a template from TEMPLATES if one is approved; a new template waits for the owner. Cite an evidence id for every claim about what a product has shown.",
-    "A follow-up adds something new. Never more than the owner's limit."
+    "A follow-up adds something new. Never more than the owner's limit.",
+    "A first mail has at most 90 words and one question. The stages contacted, call_booked and pilot_ordered are set by the system."
   ],
   "tools": {
     "send_message": "act_and_tell",
@@ -35,7 +41,7 @@
     },
     {
       "source": "rules",
-      "max_chars": 2000
+      "max_chars": 4500
     },
     {
       "source": "voice",

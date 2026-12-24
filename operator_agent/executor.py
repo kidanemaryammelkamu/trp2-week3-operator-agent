@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike
+from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, own_ids
 from .registry import Registry
 from .state import RunState, clean_address, when, working_days
 from .store import STATE_DIR, Store
@@ -249,6 +249,7 @@ class Executor:
             s.st.set_fact("change_event", None)
             self._on_owner_changed(s, {**late, "event_id": late["event_id"] + ":again"})
         self._scan(s)
+        self._close_silent(s, ev)
         due = self.due(s)
         if not due and s.st.fact("ticked"):
             return "heartbeat: nothing needs work"
@@ -272,15 +273,25 @@ class Executor:
         if ids:
             s.st.set_fact("listed", list(dict.fromkeys([*s.st.fact("listed", []), *ids])))
 
+    def _close_silent(self, s: Session, ev: dict) -> None:
+        """No answer after the allowed follow-ups: an end state that needs no model and no owner."""
+        for line in self.due(s):
+            if m := re.match(r"(\S+): no answer after (\d+) follow-ups; set_stage silent", line):
+                self.act(s, "outreach", "set_stage", {"prospect": m[1], "stage": "silent", "reason": f"no answer after {m[2]} follow-ups; the owner's limit"}, ev)
+
     def due(self, s: Session) -> list[str]:
         st, out = s.st, []
         gap, top = st.limit("follow_up_gap_working_days", 5), st.limit("max_follow_ups", 2)
+        END = ("declined", "opted_out", "no_fit", "call_booked", "pilot_ordered", "handed_to_owner", "silent")
         for person in sorted({n["subject"] for n in st.mem.live("prospect", None, "mail:")}):
             th, co = st.thread(person), st.company_of(person)
+            heard = {p: max((m["at"] for m in st.thread(p) if m["dir"] == "in"), default="") for p in st.people_in(co)}
+            if max(heard.values(), default="") > heard.get(person, ""):
+                continue  # somebody else at this company is the one we talk to now
             if (owe := st.owes(person)).startswith("new_price") and not st.opted_out(person) and st.stage(co) not in ("declined", "opted_out", "no_fit", "pilot_ordered"):
                 out.append(f"{co}: {person} knows an old price; tell them the price has changed and the new one (conversation)")
                 continue
-            if st.opted_out(person) or st.stage(co) in ("declined", "opted_out", "no_fit", "call_booked", "pilot_ordered", "handed_to_owner"):
+            if st.opted_out(person) or st.stage(co) in END:
                 continue
             days = working_days(when(th[-1]["at"]), when(st.now))
             if th[-1]["dir"] == "in":
@@ -290,9 +301,15 @@ class Executor:
                 n = sum(m.get("kind") == "follow_up" for m in th[max([i for i, m in enumerate(th) if m["dir"] == "in"], default=-1) + 1:])
                 out.append(f"{co}: follow-up {n + 1} to {person} is due (outreach)" if n < top else f"{co}: no answer after {n} follow-ups; set_stage silent (outreach)")
         for n in st.promises():
-            if n["value"].get("due") and when(n["value"]["due"]) <= when(st.now):
+            if n["value"].get("due") and when(n["value"]["due"]) <= when(st.now) and st.stage(n["subject"]) not in ("opted_out", "declined", "handed_to_owner"):
                 out.append(f"{n['subject']}: promise due: {n['text']} (conversation)")
         seen = {n["subject"] for n in st.mem.live("prospect", None, "stage")}
+        if not [a for a in st.actions("sending", "waiting", "done", tool="order_pilot") if not (a["result"] or {}).get("finished")]:
+            out += [f"{a['prospect']}: the pilot place is free now and {a['person']} said yes earlier; order it, or ask again if the price changed (pilot)"
+                    for a in st.actions("blocked", tool="order_pilot") if a["rule"] == "R12" and st.stage(a["prospect"]) not in ("declined", "opted_out", "pilot_ordered")][:1]
+        end = st.fact("deadline")
+        if end and dt.timedelta(0) <= when(end) - when(st.now) <= dt.timedelta(days=1, hours=8):
+            out += [f"{p}: the time ends and this is still {st.stage(p)}; hand it to the owner with the reason and the next step (lead)" for p in sorted(seen) if st.stage(p) in ("in_conversation", "pilot_requested")]
         for p in seen:
             if st.stage(p) in ("new", "fit") and not [a for a in st.actions("waiting", "done", tool="send_message") if a["prospect"] == p]:
                 out.append(f"{p}: {st.stage(p)}, nobody wrote to them yet (outreach)")
@@ -426,6 +443,12 @@ class Executor:
                 args["prospect"] = args["prospect"].strip().lower()
             if err := next(iter(Draft202012Validator(spec["args"]).iter_errors(args)), None):
                 return {"status": "error", "reason": f"wrong arguments: {err.message[:200]}"}
+            for f in ("to", "person", "who"):
+                if isinstance(args.get(f), str) and tool != "ask_owner_team" and " " in args[f].strip() and (w := s.st.who(args[f])) != clean_address(args[f]):
+                    args[f] = w  # the agent wrote a name; the record knows the address
+            if tool == "send_message":
+                ids = "|".join(own_ids(s.st))
+                args["body"] = re.sub(rf"\s*\((?:{ids})(?:\s*(?:,|and)\s*(?:{ids}))*\)", "", args["body"])
         kind = spec["kind"] if spec else ""
         if kind not in WRITES:
             v = s.policy.check(agent, tool, args, ev["kind"])
@@ -529,7 +552,7 @@ class Executor:
                 st.mem.put("business", f"granted:{p}", "ordered price", f"the price of the approved order for {p}", f"ledger {key}", st.now, {"amount": price})
         elif tool == "ask_owner_team":
             st.add_owner_text(j(res))
-            st.mem.put("business", "owner_team", key.split("/", 1)[1], f"Q: {args['question']} A: {short(res, 800)}", f"{args.get('person') or 'owner team'}", st.now)
+            st.mem.put("business", "owner_team", key.split("/", 1)[1], f"Q: {short(args['question'], 160)} A: {short(pick(res, 'answer', 'reply', 'text', 'message') or res, 800)}", f"{args.get('person') or 'owner team'}", st.now)
         waiting = tool == "request_approval"
         aid = str(pick(res, "approval_id", "request_id", "id") or "") if waiting else None
         self._ledger(key, state="waiting" if waiting else "done", result=res, **({"approval_id": aid} if waiting else {}))
@@ -642,7 +665,14 @@ class Executor:
                 return {"status": "done"}
         return {"status": "error", "reason": "no open promise with this id"}
 
+    def _whom(self, s: Session, name: str, ev: dict) -> str:
+        """The person a stop or a deletion is about. If the name leads nowhere, it is the person who wrote this mail."""
+        w = s.st.who(name)
+        info = self.store.get(f"mail:{s.run}", ev["event_id"]) or {}
+        return w if s.st.thread(w) or not info.get("person") else info["person"]
+
     def _do_record_opt_out(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
+        a = {**a, "who": self._whom(s, a["who"], ev)}
         s.st.opt_out(a["who"], a["scope"], a["words"], f"{ev['kind']} {ev['event_id']}")
         self._drop_after_stop(s, a["who"], a.get("prospect") or "", a["scope"])
         p = a.get("prospect") or s.st.company_of(a["who"])
@@ -652,7 +682,7 @@ class Executor:
 
     def _do_forget_person(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         """Erase what we know about a person who asks for it. What stays: that they must not be contacted."""
-        who = s.st.who(a["who"])
+        who = self._whom(s, a["who"], ev)
         self._do_record_opt_out(s, agent, tool, {"who": who, "scope": "person", "words": "asked us to delete their data", "prospect": a.get("prospect")}, ev)
         n = s.st.mem.forget(who, s.st.now, f"asked for it, {ev['kind']} {ev['event_id']}")
         s.trace.step("memory.forgotten", person=who, notes=n, event=ev["event_id"])
