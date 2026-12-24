@@ -1,6 +1,8 @@
 """What the first run with a real model taught us (24 Dec). Each test is one weakness we saw in its trace. No model, no network."""
 from conftest import GOOD
 
+NOT_TWICE = ("done_before", "blocked")  # what counts is that the market got nothing more
+
 ACME = {"prospect_id": "acme", "people": [{"id": "p-ana", "name": "Ana", "email": "ana@acme.test", "role": "CTO"}]}
 
 
@@ -146,7 +148,8 @@ def test_the_heartbeat_finds_people_who_know_an_old_price_and_they_are_told_once
     kit.s.st.move_clock("2027-01-05T12:00:00+00:00")
     assert any("old price" in x for x in kit.ex.due(kit.s))
     tell = lambda: kit.send("The price has changed. The pilot now costs $444.", evkind="tick", eid="t9")  # noqa: E731
-    assert tell()["status"] == "done" and tell()["status"] == "done_before"
+    n = len(kit.market.sent)
+    assert tell()["status"] == "done" and tell()["status"] in NOT_TWICE and len(kit.market.sent) == n + 1
     assert not any("old price" in x for x in kit.ex.due(kit.s))
 
 
@@ -167,9 +170,10 @@ def test_a_due_promise_can_be_kept_at_the_heartbeat(kit):
     kit.send("Yes, I will ask.")
     kit.act("conversation", "promise", {"prospect": "acme", "text": "tell Ana the answer", "due": "2027-01-05T09:00:00+00:00"})
     again = lambda: kit.send("Here is the answer.", evkind="tick", eid="t9")  # noqa: E731
-    assert again()["status"] == "done_before"
+    n = len(kit.market.sent)
+    assert again()["status"] in NOT_TWICE and len(kit.market.sent) == n
     kit.s.st.move_clock("2027-01-05T09:30:00+00:00")
-    assert again()["status"] == "done" and again()["status"] == "done_before"
+    assert again()["status"] == "done" and again()["status"] in NOT_TWICE and len(kit.market.sent) == n + 1
 
 
 def test_a_question_to_the_owner_does_not_hide_an_opt_out(kit):

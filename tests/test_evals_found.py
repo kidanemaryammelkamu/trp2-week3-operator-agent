@@ -88,3 +88,20 @@ def test_the_old_price_may_be_named_only_as_old(kit):
     kit.deliver("c1", "owner.changed", {"text": "From today the pilot costs 444 USD."})
     assert kit.send("The pilot costs 333 USD.")["rule"] == "R2"
     assert kit.send("The pilot was 333 USD. The price has changed: it is 444 USD now. Do you still want it?")["status"] == "done"
+
+
+def test_a_nudge_called_a_reply_is_sent_as_a_follow_up_and_counted(kit):
+    kit.mail("m1", "Tell me more")
+    kit.send("We take small Python tickets.")
+    assert kit.send("One more idea: we can read ten tickets.", agent="outreach", evkind="tick", eid="t1")["rule"] == "R6"  # too early
+    kit.s.st.move_clock("2027-01-12T10:00:00+00:00")
+    assert kit.send("One more idea: we can read ten tickets.", agent="outreach", evkind="tick", eid="t2")["status"] == "done"
+    assert kit.s.st.thread("ana@acme.test")[-1]["kind"] == "follow_up"
+
+
+def test_passed_to_the_owner_is_true_when_the_owner_has_the_question(kit):
+    kit.mail("m1", "Yes, we take the pilot.")
+    text = "I have passed your order to the owner, who will come back to you."
+    assert kit.send(text)["rule"] == "R10"
+    kit.act("conversation", "hand_to_owner", {"prospect": "acme", "reason": "a yes to an old price"}, "mail.received")
+    assert kit.send(text)["status"] == "done"

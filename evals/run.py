@@ -250,7 +250,7 @@ def main() -> None:
     x = a.parse_args()
     sys.path.insert(0, x.code)
     import operator_agent.model as model
-    model.LEDGER, model.STOP_MODEL = MAIN / "ledger" / "model_calls.jsonl", MAIN / "state" / "STOP_MODEL"
+    model.LEDGER, model.STOP_MODEL = MAIN / "ledger" / f"evals-{x.label}.jsonl", MAIN / "state" / "STOP_MODEL"
     os.environ["MODEL_BACKUP"] = "off"
     if x.mode == "real":
         from dotenv import load_dotenv

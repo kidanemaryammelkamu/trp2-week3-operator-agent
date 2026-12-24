@@ -481,6 +481,9 @@ class Executor:
                 if isinstance(args.get(f), str) and tool != "ask_owner_team" and " " in args[f].strip() and (w := s.st.who(args[f])) != clean_address(args[f]):
                     args[f] = w  # the agent wrote a name; the record knows the address
             if tool == "send_message":
+                th = s.st.thread(args["to"])
+                if args["message_kind"] == "reply" and ev["kind"] == "tick" and th and th[-1]["dir"] == "out" and not s.st.owes(args["to"]):
+                    args["message_kind"] = "follow_up"  # we wrote last and owe nothing: this is a nudge, and the follow-up limits count
                 ids = "|".join(own_ids(s.st))
                 args["body"] = re.sub(rf"\s*\((?:{ids})(?:\s*(?:,|and)\s*(?:{ids}))*\)", "", args["body"])
         kind = spec["kind"] if spec else ""

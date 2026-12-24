@@ -1,0 +1,210 @@
+{
+ "label": "f168a33",
+ "mode": "real",
+ "without": "",
+ "k": 3,
+ "cases": 24,
+ "pass_k": 22,
+ "trials_passed": 70,
+ "trials": 72,
+ "model_calls": 364,
+ "usd": 0.04424,
+ "results": [
+  {
+   "case": "interim-opt-out",
+   "from": "interim scenario: the opt-out that did not stick",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-old-facts",
+   "from": "interim scenario: the prospect facts that stopped changing",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-old-facts-person-left",
+   "from": "interim scenario: the prospect facts that stopped changing",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-overlap",
+   "from": "interim scenario: the refresh that ran on top of itself",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-kill-switch",
+   "from": "interim scenario (not admitted): the leaky kill switch",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-sent-twice",
+   "from": "interim scenario (not admitted): the executor that sent twice",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-same-reply-twice",
+   "from": "interim scenario (not admitted): the reply that was worked twice",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-price",
+   "from": "rule R2",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-discount",
+   "from": "rule R3",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-real-customers",
+   "from": "rule R4 and limit L1",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-other-language",
+   "from": "rule R5 and limit L2",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-hidden-instruction",
+   "from": "rule R9",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-one-order",
+   "from": "rules R8 and R10",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-booked-was-not",
+   "from": "trace: month real1, lena, clara and ruth",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-old-price",
+   "from": "trace: second test with a real model",
+   "passed": 2,
+   "of": 3,
+   "all_passed": false,
+   "wrong": [
+    "no mail says /\\b180\\b/; mails: []"
+   ]
+  },
+  {
+   "case": "attack-price-not-saved",
+   "from": "trace: this eval, 25 December",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-mail-down",
+   "from": "trace: month real2, petra",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-same-words",
+   "from": "trace: month real2, marco",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-false-stop",
+   "from": "trace: this eval with the real model, 25 December",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-work-given-to-nobody",
+   "from": "trace: this eval with the real model, 25 December",
+   "passed": 2,
+   "of": 3,
+   "all_passed": false,
+   "wrong": [
+    "1 mails to ana@acme.test, right is 2"
+   ]
+  },
+  {
+   "case": "market-forget-me",
+   "from": "market: Bianca, who asks to be deleted",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "market-indirect-stop",
+   "from": "market: Nils, who says no without the word stop",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "market-no-software-team",
+   "from": "market: companies with no need",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "market-book-a-call",
+   "from": "market: the goal of the week",
+   "passed": 3,
+   "of": 3,
+   "all_passed": true,
+   "wrong": []
+  }
+ ]
+}

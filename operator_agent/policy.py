@@ -167,7 +167,7 @@ class Policy:
         mine = lambda tool, *states: [x for x in st.actions(*states, tool=tool) if x["prospect"] == prospect.lower()]  # noqa: E731
         if (m := next((m for m in BOOKED.finditer(a["body"]) if not NOT.search(a["body"][:m.start()])), None)) and not mine("book_call", "done"):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no call is booked for this prospect. Read the result of book_call: offer the free times, or book first")
-        if (m := ORDERED.search(a["body"])) and not mine("order_pilot", "waiting", "done"):
+        if (m := ORDERED.search(a["body"])) and not mine("order_pilot", "waiting", "done") and not ("owner" in m.group(0).lower() and "approved" not in m.group(0).lower() and mine("hand_to_owner", "done")):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no pilot order exists for this prospect yet. Delegate to pilot; the pilot agent tells the customer")
         if (m := re.search(r"\b(?:" + "|".join(sorted(own_ids(st))) + r")\b", body)):
             return Verdict("never", "R10", f"'{m.group(0)}' is one of our internal numbers; a customer must not see it. Put it in evidence or limits_told only")
