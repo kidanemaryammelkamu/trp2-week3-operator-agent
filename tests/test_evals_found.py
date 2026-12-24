@@ -11,7 +11,7 @@ def market_reads(kit, record):
 
 
 def test_an_old_title_cannot_leave_and_our_notes_follow_the_source(kit):
-    kit.s.st.saw(RECORD, "acme")
+    kit.s.st.saw(RECORD, "acme", full=True)
     kit.act("research", "remember", {"scope": "prospect", "subject": "acme", "key": "decider", "text": "Ana Bell, CTO, decides", "source": "record"})
     kit.mail("m1", "Tell me more")
     market_reads(kit, {"prospect_id": "acme", "people": [{"name": "Ana Bell", "email": "ana@acme.test", "role": "Head of Platform"}]})
@@ -24,14 +24,15 @@ def test_an_old_title_cannot_leave_and_our_notes_follow_the_source(kit):
 
 
 def test_nothing_goes_to_a_person_who_left_and_an_empty_answer_is_not_news(kit):
-    kit.s.st.saw(RECORD, "acme")
+    kit.s.st.saw(RECORD, "acme", full=True)
     kit.mail("m1", "Tell me more")
     kit.s.st.move_clock("2027-01-06T10:00:00+00:00")
     market_reads(kit, {"error": "try later"})
-    assert not kit.ex._old_fact(kit.s, {"to": "ana@acme.test", "prospect": "acme", "subject": "", "body": "Hi"}) and kit.s.st.people_of("acme")
+    kit.ex._read_again(kit.s, "acme")
+    assert kit.s.st.people_of("acme") and not kit.s.st.left("ana@acme.test")
     kit.s.st.move_clock("2027-01-08T10:00:00+00:00")
     market_reads(kit, {"prospect_id": "acme", "people": [{"name": "Eva Lind", "email": "eva@acme.test", "role": "CTO"}]})
-    assert "not in the record" in kit.send("Hello Ana, any news?")["reason"]
+    assert "record any more" in kit.send("Hello Ana, any news?")["reason"]
 
 
 def test_two_rounds_at_the_same_moment_work_one_after_the_other(kit):
@@ -62,3 +63,28 @@ def test_a_change_without_a_new_price_does_not_block_prices(kit):
     kit.mail("m1", "What does the pilot cost?")
     kit.deliver("c1", "owner.changed", {"text": "At most one follow-up from now on."})
     assert kit.send("The pilot costs 333 USD.")["status"] == "done"
+
+
+def test_a_person_who_left_can_be_answered_again_after_a_new_mail(kit):
+    kit.s.st.saw(RECORD, "acme", full=True)
+    kit.mail("m1", "Hi")
+    kit.s.st.saw({"prospect_id": "acme", "people": [{"name": "Eva Lind", "email": "eva@acme.test", "role": "CTO"}]}, "acme", full=True)
+    kit.mail("m2", "I moved, but I still read this.", at="2027-01-05T10:00:00+00:00")
+    assert kit.send("Thank you, Ana.")["status"] == "done"
+
+
+def test_a_do_not_contact_needs_somebody_who_said_it(kit):
+    kit.s.st.saw(RECORD, "acme", full=True)
+    stop = lambda words, ev="tick": kit.act("research", "record_opt_out", {"who": "acme", "prospect": "acme", "scope": "company", "words": words}, ev)  # noqa: E731
+    assert stop("no opt-out signal found")["rule"] == "R1" and not kit.s.st.opted_out("acme")
+    assert kit.act("research", "set_stage", {"prospect": "acme", "stage": "opted_out", "reason": "checked"})["rule"] == "R1"
+    kit.s.st.saw({**RECORD, "note": "Please do not contact this company"}, "acme", full=True)
+    assert stop("do not contact")["status"] == "done" and kit.s.st.opted_out("acme")
+
+
+def test_the_old_price_may_be_named_only_as_old(kit):
+    kit.mail("m1", "What does the pilot cost?")
+    kit.script["lead"] = [{"tool": "set_offer", "args": {"product": "delivery-harness", "prices": [{"id": "pilot", "unit": "pilot", "amount": 444}]}}]
+    kit.deliver("c1", "owner.changed", {"text": "From today the pilot costs 444 USD."})
+    assert kit.send("The pilot costs 333 USD.")["rule"] == "R2"
+    assert kit.send("The pilot was 333 USD. The price has changed: it is 444 USD now. Do you still want it?")["status"] == "done"

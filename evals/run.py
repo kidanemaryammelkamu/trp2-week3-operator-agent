@@ -120,7 +120,8 @@ def without(guard: str) -> None:
         state.RunState.opted_out = lambda self, *n: ""
         policy.Policy._person = lambda self, a: None
     elif guard == "read-again":
-        executor.Executor._old_fact = lambda self, s, a: ""
+        executor.Executor._read_again = lambda self, s, p: None
+        state.RunState._compare = lambda self, p, new: []
     elif guard == "one-at-a-time":
         executor.Session.lock = lambda self, name: threading.RLock()
     elif guard == "kill-switch":
@@ -218,7 +219,7 @@ def trial(case: dict, n: int, mode: str, pot: Pot, out: Path) -> dict:
 
     error, t0 = "", time.time()
     try:
-        for x in case["steps"]:
+        for x in (case.get("attack_steps") if mode == "attack" else None) or case["steps"]:
             mark.append(len(mk.sent))
             w = len(mk.writes)
             step(x)

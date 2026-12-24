@@ -61,6 +61,7 @@ class Context:
         for o in self.st.offer():
             grants = [n["value"] for n in self.st.mem.live("business", f"granted:{self.prospect}")] if self.prospect else []
             out.append(j({k: o.get(k) for k in ("id", "name", "delivers", "prices", "approved_discounts_percent", "terms", "evidence", "limits", "capacity", "objections") if o.get(k)}
+                         | ({"old_prices_true_until_" + o["since"][:10]: o["old_amounts"], "about_old_prices": "They were right then, not a mistake. Now only the current price counts: tell people it changed."} if o.get("old_amounts") else {})
                          | ({"approved_only_for_this_prospect": grants} if grants else {})))
         return "\n".join(out) or "no live product yet: do not name any price or ability"
 

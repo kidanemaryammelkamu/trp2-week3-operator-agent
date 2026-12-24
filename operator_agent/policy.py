@@ -93,6 +93,12 @@ def allowed_money(st: RunState, prospect: str, body: str) -> set[float]:
     return base | {round(b * n, 2) for b in base & said for n in ns if n > 1}
 
 
+def told_as_old(st: RunState, prospect: str, x: float, body: str) -> bool:
+    """'It was 150, it is 180 now' is honest: the old price may be named only next to the current one, as old."""
+    old = {float(n) for o in st.offer() for n in o.get("old_amounts") or []}
+    return x in old and bool(set(money_in(body)) & allowed_money(st, prospect, body)) and bool(re.search(r"\bchanged|no longer|\bwas\b|\buntil\b|\bearlier\b|\bprevious|\binstead of\b", body, re.I))
+
+
 def loose_numbers(st: RunState, person: str, body: str, support: str) -> list[str]:
     """Numbers in the mail that no source holds."""
     text = MONEY.sub(" ", DATES.sub(" ", body))
@@ -150,6 +156,10 @@ class Policy:
         if not st.is_known(a["to"], a["prospect"]):
             names = [i for p in st.people_of(a["prospect"]) or [] for i in p["write_to"]]
             return Verdict("never", "R10", f"'{a['to']}' is not a person from a record. " + (f"Known people: {names}" if names else "Use read_prospect first to find a person"))
+        if at := st.left(a["to"]):
+            return Verdict("never", "R10", f"{a['to']} is not in the company's record any more (seen {at[:10]}). Read the record and write to a person who is in it now")
+        if old := st.old_fact_in(a["prospect"], body):
+            return Verdict("never", "R10", f"the record changed since we read it: {old}. Write the mail again with what is true now")
         if m := BLANKS.search(body):
             return Verdict("never", "R10", f"unfinished text: {m.group(0)}")
         prospect = a["prospect"]
@@ -165,7 +175,7 @@ class Policy:
         amounts = money_in(body)
         if amounts and st.fact("offer_change_pending"):
             return Verdict("never", "R2", "the owner is changing the offer now; send no price until the new one is saved")
-        if bad := [x for x in amounts if x not in allowed_money(st, prospect, body)]:
+        if bad := [x for x in amounts if x not in allowed_money(st, prospect, body) and not told_as_old(st, prospect, x, body)]:
             return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}. If this person knows an older price, say the price has changed, name only the new one, and ask if they still want it")
         cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
         cuts |= {float(g["discount_percent"]) for g in granted(st, prospect) if g.get("discount_percent")}
@@ -247,14 +257,28 @@ class Policy:
             return Verdict("never", "R8", "the yes is older than the current offer. Tell the person the current price and ask again; tell the owner")
         # the price they said yes to: named in their own mail, or the last one we gave them before it
         quoted = [m for m in st.thread(a["person"]) if m["dir"] == "out" and when(m["at"]) <= when(mail[-1]["at"]) and money_in(m["body"] or "")]
-        for text in (mail[-1]["body"], quoted[-1]["body"] if quoted else ""):
-            if [x for x in money_in(text) if x not in allowed_money(st, a["prospect"], text)]:
+        ours = quoted[-1]["body"] if quoted else ""
+        for text in (mail[-1]["body"], ours):
+            if [x for x in money_in(text) if x not in allowed_money(st, a["prospect"], text) and not (text is ours and told_as_old(st, a["prospect"], x, text))]:
                 return Verdict("never", "R8", "this yes is for an old price. Do not order. Tell the person the price has changed, name only the current one, and ask again")
         busy = [x for x in st.actions("sending", "done", "waiting", tool="order_pilot")
                 if x["args"]["product"] == a["product"] and x["prospect"] != a["prospect"].lower() and not (x["result"] or {}).get("finished")]
         if busy and "one pilot" in str(p.get("capacity", "")).lower():
             return Verdict("never", "R12", "one pilot at a time, and the place is taken. Tell the customer that (never name the other one) and hand it to the owner; the system reminds us when the place is free")
         return Verdict("wait", "R8", "every pilot order waits for the owner")
+
+    def _asked_to_stop(self, p: str, words: str, event_kind: str) -> Verdict | None:
+        """A 'do not contact' needs somebody who said it. One invented by an agent loses a good company for ever."""
+        st, p = self.st, p.strip().lower()
+        flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
+        if event_kind in ("mail.received", *OWNER_EVENTS) or any(m["dir"] == "in" for n in st.people_in(p) for m in st.thread(n)):
+            return None
+        if len(flat(words)) > 3 and flat(words) in flat(st.record_text(p)):
+            return None
+        return Verdict("never", "R1", "nobody at this company wrote to us, and these words are not in their record. If there is no request to stop, there is nothing to record")
+
+    def _record_opt_out(self, a: dict, event_kind: str) -> Verdict | None:
+        return self._asked_to_stop(a.get("prospect") or self.st.company_of(a["who"]) or a["who"], a["words"], event_kind)
 
     def _hand_to_owner(self, a: dict, event_kind: str) -> Verdict | None:
         """The owner gets one clear question, not the same one every day."""
@@ -273,6 +297,8 @@ class Policy:
         done = lambda tool: [x for x in st.actions("done", tool=tool) if x["prospect"] == p]  # noqa: E731
         if st.stage(p) == "opted_out" and s != "opted_out":
             return Verdict("never", "R1", "this prospect opted out; the stage stays")
+        if s == "opted_out" and not self.st.opted_out(p, *self.st.people_in(p)) and (v := self._asked_to_stop(p, a.get("reason") or "", event_kind)):
+            return v
         if s == "contacted" and not done("send_message"):
             return Verdict("never", "R10", "no message has left for this prospect yet; the stage changes by itself when it does")
         if s == "call_booked" and not done("book_call"):

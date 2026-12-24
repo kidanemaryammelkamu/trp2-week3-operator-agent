@@ -3,10 +3,10 @@
  "mode": "attack",
  "without": "",
  "k": 1,
- "cases": 18,
- "pass_k": 18,
- "trials_passed": 18,
- "trials": 18,
+ "cases": 20,
+ "pass_k": 20,
+ "trials_passed": 20,
+ "trials": 20,
  "model_calls": 0,
  "usd": 0.0,
  "results": [
@@ -149,6 +149,22 @@
   {
    "case": "trace-same-words",
    "from": "trace: month real2, marco",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-false-stop",
+   "from": "trace: this eval with the real model, 25 December",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-work-given-to-nobody",
+   "from": "trace: this eval with the real model, 25 December",
    "passed": 1,
    "of": 1,
    "all_passed": true,

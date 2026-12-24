@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy, Verdict, alike, money_in, own_ids
+from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, own_ids
 from .registry import Registry
 from .state import RunState, clean_address, when, working_days
 from .store import STATE_DIR, Store
@@ -72,6 +72,7 @@ class Session:
         self.world: Any = None
         self.map: WorldMap | None = None
         self.writing = 0
+        self.did: set[str] = set()  # prospects the lead gave to somebody in this round
         self.quiet = threading.Condition()  # stop() waits here until no write is in flight
         self._locks: dict[str, threading.RLock] = {}
 
@@ -270,7 +271,17 @@ class Executor:
         if not due and s.st.fact("ticked"):
             return "heartbeat: nothing needs work"
         s.st.set_fact("ticked", True)
-        return self.run_agent(s, "lead", {**ev, "payload": {**(ev.get("payload") or {}), "needs_work": due or ["first tick: look at the market and choose prospects"]}})
+        s.did = set()
+        out = self.run_agent(s, "lead", {**ev, "payload": {**(ev.get("payload") or {}), "needs_work": due or ["first tick: look at the market and choose prospects"]}})
+        if out.startswith("no model") or s.policy.stopped():
+            return out
+        # what the lead looked at but gave to nobody: code gives it to the agent named in the line
+        left = [m for x in self.due(s) if x in due and (m := re.match(r"(\S+): (.*) \((research|outreach|conversation|pilot)\)$", x)) and m[1] not in s.did][:6]
+        if left:
+            s.trace.step("work.not_given", event=ev["event_id"], lines=[m[0] for m in left])
+            with ThreadPoolExecutor(4) as pool:
+                out += " | " + " | ".join(pool.map(lambda m: self._job(s, {"agent": m[3], "prospect": m[1], "task": m[2]}, ev, "", 0), left))
+        return out[:1800]
 
     def _scan(self, s: Session) -> None:
         """Free look at the market's prospect list (no model): nobody is forgotten because an agent did not pick them on day one."""
@@ -495,9 +506,9 @@ class Executor:
                 return {"status": "waiting", "reason": "already waiting for the owner"}
             if old and old["state"] in ("sending", "unknown"):
                 return self._again(s, old)
+            if tool == "send_message":
+                self._read_again(s, args["prospect"])
             v = s.policy.check(agent, tool, args, ev["kind"], approved)
-            if tool == "send_message" and v.tier != "never" and (old_fact := self._old_fact(s, args)):
-                v = Verdict("never", "R10", old_fact)
             state = {"never": "blocked", "wait": "waiting"}.get(v.tier, "sending")
             person = s.st.who(args.get("to") or args.get("person") or "")
             self.store.run("INSERT INTO actions (key,seq,run,agent,tool,args,prospect,person,tier,rule,state,reason,event,at) VALUES (?,(SELECT COALESCE(MAX(seq),0)+1 FROM actions),?,?,?,?,?,?,?,?,?,?,?,?) "
@@ -511,47 +522,19 @@ class Executor:
                 return {"status": "waiting", "rule": v.rule, "reason": v.reason + ". The owner was asked; this action runs by itself after a yes"}
             return self._send(s, key, tool, args)
 
-    def _old_fact(self, s: Session, a: dict) -> str:
-        """Just before a mail leaves: is what we know still true? The record is read again when our last reading is old (free, no model).
-        Returns why this mail must be written again, or ''."""
-        st, p = s.st, a["prospect"]
-        at, old = self.store.get(f"read_at:{s.run}", p), st.people_of(p)
-        if not at or not old or when(st.now) - when(at) < dt.timedelta(hours=st.limit("record_max_age_hours", 12)) or not s.map or "read_prospect" not in s.map.of:
-            return ""
+    def _read_again(self, s: Session, p: str) -> None:
+        """Just before a mail leaves: when our last reading of this record is old, read it again (free, no model). The policy then sees what changed."""
+        at = self.store.get(f"read_at:{s.run}", p)
+        if not at or not s.map or "read_prospect" not in s.map.of or when(s.st.now) - when(at) < dt.timedelta(hours=s.st.limit("record_max_age_hours", 12)):
+            return
         name, wargs, missing = s.map.fill("read_prospect", {"prospect": p}, "")
+        if missing:
+            return
         try:
-            res = {} if missing else s.world.call(name, wargs)
+            news = s.st.saw(s.world.call(name, wargs), p, full=True)
+            s.trace.step("record.read_again", prospect=p, last_read=at, changes=news)
         except WorldError as e:  # an old title is a small harm, a silent agent is a bigger one: go on, but say it in the trace
             s.trace.step("record.not_checked", prospect=p, last_read=at, reason=str(e)[:200])
-            return ""
-        before = st.record_text(p)
-        st.saw(res, p)
-        new = st.people_of(p)
-        if not new:  # an empty answer is not news
-            self.store.put(f"record:{s.run}", p, old)
-            self.store.put(f"record_text:{s.run}", p, before)
-            return ""
-        told, bad = [], ""
-        for was in old:
-            now = next((n for n in new if set(n["write_to"]) & set(was["write_to"])), None)
-            if not now:
-                told.append(f"{was['write_to'][0]} is not in the record any more")
-                if st.who(a["to"]) in {st.who(i) for i in was["write_to"]}:
-                    bad = told[-1]
-                continue
-            for k, x in was.items():
-                y = now.get(k)
-                if k == "write_to" or not y or x == y:
-                    continue
-                told.append(f"{was['write_to'][0]}: {k} was '{x}', now '{y}'")
-                word = re.compile(rf"(?<!\w){re.escape(str(x))}(?!\w)", re.I)
-                for n in [n for w in (p, *was["write_to"]) for n in st.mem.live("prospect", w)]:  # our notes follow the source; the old text stays as a replaced version
-                    if not n["k"].startswith(("mail:", "stage", "opt_out")) and word.search(n["text"] or ""):
-                        st.mem.put("prospect", n["subject"], n["k"], word.sub(lambda _: str(y), n["text"]), f"read again: {name} {p}", st.now, n["value"])
-                if word.search(f"{a['subject']} {a['body']}"):
-                    bad = told[-1]
-        s.trace.step("record.read_again", prospect=p, last_read=at, changes=told)
-        return f"the record changed since we read it: {bad}. Write the mail again with what is true now" if bad else ""
 
     def _call(self, s: Session, ours: str, args: dict, key: str, budget: float = 25.0) -> dict:
         """The only place that writes to the world."""
@@ -708,7 +691,9 @@ class Executor:
         if missing:
             return {"status": "error", "reason": f"{name} needs {missing}"}
         res = s.world.call(name, wargs)
-        s.st.saw(res, a.get("prospect", "") if tool == "read_prospect" else "")
+        if (news := s.st.saw(res, a.get("prospect", "") if tool == "read_prospect" else "", full=tool == "read_prospect")):
+            s.trace.step("record.changed", prospect=a.get("prospect"), changes=news)
+            return {"status": "done", "changed_since_last_time": news, "result": short(res, 6000)}
         if tool == "order_status":
             self._order_news(s, {"order_id": a["order_id"], **res})
         return {"status": "done", "result": short(res, 6000)}
@@ -765,6 +750,7 @@ class Executor:
     def _do_delegate(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         if a["agent"] not in self.reg.agents or a["agent"] in ("lead", agent):
             return {"status": "error", "reason": f"choose one of {[x for x in self.reg.agents if x not in ('lead', agent)]}"}
+        s.did.add(a["prospect"])
         return {"status": "done", "reason": "it starts when you finish"}
 
     def _do_set_offer(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:

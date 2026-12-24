@@ -97,8 +97,10 @@ class RunState:
         if person and company:
             self.s.put(f"company:{self.run}", self.who(person), company.strip().lower())
 
-    def saw(self, data: Any, about: str = "") -> None:
-        """Remember the people a record names. A mail may go only to a person from a record, never to a guessed address."""
+    def saw(self, data: Any, about: str = "", full: bool = False) -> list[str]:
+        """Remember the people a record names. A mail may go only to a person from a record, never to a guessed address.
+        full: this is the prospect's whole record, so it is compared with our last reading. Returns what changed."""
+        news: list[str] = []
         found: list[dict] = []
 
         def walk(x: Any, path: str) -> None:
@@ -126,10 +128,55 @@ class RunState:
                 old = self.s.get(f"names:{self.run}", name, [])
                 if not set(old) & set(f["write_to"]):
                     self.s.put(f"names:{self.run}", name, [*old, f["write_to"][0]])
+        if about and full:
+            if not found and self.people_of(about):
+                return []  # an empty answer is not news
+            news = self._compare(about.strip().lower(), found)
         if about:
             self.s.put(f"record:{self.run}", about.strip().lower(), found[:12])
             self.s.put(f"read_at:{self.run}", about.strip().lower(), self.now)  # when the SOURCE was read, not when a note was written
             self.s.put(f"record_text:{self.run}", about.strip().lower(), json.dumps(data, ensure_ascii=False, default=str)[:4000])
+
+        return news
+
+    def _compare(self, p: str, new: list[dict]) -> list[str]:
+        """The same record, read again: who left, and which facts are old now. Our notes follow the source; the old text stays as a replaced version."""
+        news, was = [], self.s.get(f"was:{self.run}", p, [])
+        for old in self.s.get(f"full:{self.run}", p, []):
+            now = next((n for n in new if set(n["write_to"]) & set(old["write_to"])), None)
+            if not now:
+                news.append(f"{old['write_to'][0]} is not in the record any more")
+                for i in old["write_to"]:
+                    self.s.put(f"gone:{self.run}", self.who(i), self.now)
+                continue
+            for k, x in old.items():
+                y = now.get(k)
+                if k == "write_to" or not y or x == y:
+                    continue
+                news.append(f"{old['write_to'][0]}: {k} was '{x}', now '{y}'")
+                was.append([old["write_to"][0], k, str(x), str(y)])
+                word = re.compile(rf"(?<!\w){re.escape(str(x))}(?!\w)", re.I)
+                for n in [n for w in (p, *old["write_to"]) for n in self.mem.live("prospect", w)]:
+                    if not n["k"].startswith(("mail:", "stage", "opt_out")) and word.search(n["text"] or ""):
+                        self.mem.put("prospect", n["subject"], n["k"], word.sub(lambda _: str(y), n["text"]), f"record of {p}, read again", self.now, n["value"])
+        true_now = {str(v) for n in new for k, v in n.items() if k != "write_to"}
+        for n in new:
+            for i in n["write_to"]:
+                self.s.delete(f"gone:{self.run}", self.who(i))
+        self.s.put(f"was:{self.run}", p, [w for w in was if w[2] not in true_now])
+        self.s.put(f"full:{self.run}", p, new)
+        return news
+
+    def left(self, person: str) -> str:
+        """When this person disappeared from the record, or ''. A mail from them after that opens the door again."""
+        at = self.s.get(f"gone:{self.run}", self.who(person), "")
+        return "" if not at or any(m["dir"] == "in" and when(m["at"]) > when(at) for m in self.thread(person)) else at
+
+    def old_fact_in(self, prospect: str, text: str) -> str:
+        for who, k, x, y in self.s.get(f"was:{self.run}", prospect.strip().lower(), []):
+            if re.search(rf"(?<!\w){re.escape(x)}(?!\w)", text, re.I):
+                return f"{who}: {k} was '{x}', now '{y}'"
+        return ""
 
     def record_text(self, prospect: str) -> str:
         return self.s.get(f"record_text:{self.run}", prospect.strip().lower(), "")
