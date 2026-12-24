@@ -95,6 +95,42 @@ class RunState:
         if person and company:
             self.s.put(f"company:{self.run}", self.who(person), company.strip().lower())
 
+    def saw(self, data: Any, about: str = "") -> None:
+        """Remember the people a record names. A mail may go only to a person from a record, never to a guessed address."""
+        found: list[dict] = []
+
+        def walk(x: Any, path: str) -> None:
+            if isinstance(x, dict):
+                near = {k: v for k, v in x.items() if isinstance(v, (str, int)) and not isinstance(v, bool)}
+                ids = [str(v).strip().lower() for k, v in near.items() if is_person(str(v), f"{path}.{k}")]
+                if ids:
+                    found.append({"write_to": ids, **{k: v for k, v in near.items() if re.search(r"^(full_?)?name$|role|title", k, re.I)}})
+                for k, v in x.items():
+                    if isinstance(v, (dict, list)):
+                        walk(v, f"{path}.{k}")
+            elif isinstance(x, list):
+                for v in x:
+                    if isinstance(v, str) and is_person(v, path):
+                        found.append({"write_to": [v.strip().lower()]})
+                    walk(v, path)
+
+        walk(data, "")
+        for f in found:
+            for i in f["write_to"]:
+                self.s.put(f"people:{self.run}", i, about or True)
+        if about:
+            self.s.put(f"record:{self.run}", about.strip().lower(), found[:12])
+
+    def people_of(self, prospect: str) -> list[dict] | None:
+        """People named in this prospect's record; None when nobody read the record yet."""
+        return self.s.get(f"record:{self.run}", prospect.strip().lower())
+
+    def is_known(self, name: str, prospect: str) -> bool:
+        n = clean_address(name)
+        if self.s.get(f"people:{self.run}", n) or (self.company_of(n) and n != prospect.lower()):
+            return True
+        return n == prospect.lower() and self.people_of(prospect) == []  # this market has no separate people: the prospect is the address
+
     def opt_out(self, who: str, scope: str, words: str, source: str) -> None:
         key = self.who(who)
         if scope == "company":
@@ -142,6 +178,15 @@ class RunState:
     def stage(self, prospect: str) -> str:
         n = self.mem.get("prospect", prospect, "stage")
         return n["value"]["stage"] if n else "new"
+
+
+def is_person(value: str, path: str) -> bool:
+    """Is this value the address or id of a person? An email always is; an id only under a people-like field."""
+    v = value.strip()
+    if re.fullmatch(r"[\w.+-]+@[\w.-]+\w", v):
+        return True
+    return bool(v) and len(v) <= 60 and " " not in v and bool(re.search(r"(person|people|contact|attendee|stakeholder)s?\w*(\.(id|key|handle))?$", path, re.I)) \
+        and bool(re.search(r"id$|key$|handle$|(people|contacts|person)$", path, re.I))
 
 
 def clean_address(name: str) -> str:

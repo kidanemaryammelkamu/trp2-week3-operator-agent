@@ -72,7 +72,8 @@ class Context:
 
     def _prospect(self) -> str:
         ns = [n for s in dict.fromkeys([self.prospect, self.person]) if s for n in self.st.mem.live("prospect", s) if not n["k"].startswith("mail:")]
-        return notes(ns)
+        people = self.st.people_of(self.prospect) if self.prospect else None
+        return (f"people in the record: {j(people)}\n" if people else "") + notes(ns)
 
     def _thread(self) -> str:
         ms = self.st.thread(self.person) if self.person else []

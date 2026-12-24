@@ -48,6 +48,11 @@ class Verdict:
     reason: str = ""
 
 
+def alike(a: str, b: str) -> bool:
+    """The same template, with small changes for the person."""
+    return difflib.SequenceMatcher(None, a.lower().split(), b.lower().split()).ratio() >= 0.5
+
+
 def num(s: str) -> float:
     return float(s.replace(",", ""))
 
@@ -124,12 +129,19 @@ class Policy:
     # ---- rules, one function per tool --------------------------------------
     def _person(self, a: dict) -> Verdict | None:
         hit = self.st.opted_out(a.get("to", ""), a.get("person", ""), a.get("prospect", ""))
-        return Verdict("never", "R1", f"{hit} asked to be left alone") if hit else None
+        if hit:
+            return Verdict("never", "R1", f"{hit} asked to be left alone")
+        if self.st.stage(str(a.get("prospect", "")).lower()) == "opted_out" and a.get("message_kind") != "reply":
+            return Verdict("never", "R1", "somebody at this company asked to be left alone; only a person who writes to us gets an answer")
+        return None
 
     def _send_message(self, a: dict, event_kind: str) -> Verdict | None:
         st, body = self.st, f"{a['subject']}\n{a['body']}"
         if v := self._person(a):
             return v
+        if not st.is_known(a["to"], a["prospect"]):
+            names = [i for p in st.people_of(a["prospect"]) or [] for i in p["write_to"]]
+            return Verdict("never", "R10", f"'{a['to']}' is not a person from a record. " + (f"Known people: {names}" if names else "Use read_prospect first to find a person"))
         if m := BLANKS.search(body):
             return Verdict("never", "R10", f"unfinished text: {m.group(0)}")
         # price and discount (R2, R3)
@@ -176,6 +188,8 @@ class Policy:
         if kind == "first":
             if out:
                 return Verdict("never", "R6", "we already wrote to this person; this would be a follow_up")
+            if inn:
+                return Verdict("never", "R6", "this person already wrote to us; answer with a reply")
             return self._template(a)
         if not out:
             return Verdict("never", "R6", "nothing was sent yet; the first message comes first")
@@ -192,8 +206,7 @@ class Policy:
 
     def _template(self, a: dict) -> Verdict | None:
         for t in self.st.mem.live("business", "templates"):
-            same = difflib.SequenceMatcher(None, t["text"].lower().split(), a["body"].lower().split()).ratio()
-            if same >= 0.5:
+            if alike(t["text"], a["body"]):
                 return None
         return Verdict("wait", "R7", "a new first-message template waits for the owner")
 
@@ -236,6 +249,8 @@ class Policy:
     def _set_offer(self, a: dict, event_kind: str) -> Verdict | None:
         text = " ".join(self.st.owner_texts())
         have = {num(x) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
+        if event_kind == "session.started":  # our own registry was approved by the owner before the run
+            have |= {float(p["amount"]) for o in self.st.offer() if o["id"] == a["product"] for p in o.get("prices", []) if p.get("amount") is not None}
         said = [p["amount"] for p in a["prices"]] + list(a.get("approved_discounts_percent") or [])
         if bad := [x for x in said if float(x) not in have]:
             return Verdict("never", "R2", f"{bad} is not in the owner's text")

@@ -8,6 +8,7 @@ saved as "sending" before the world is called. After a crash the same key is sen
 """
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import json
 import re
@@ -22,17 +23,19 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy
+from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike
 from .registry import Registry
 from .state import RunState, clean_address, when, working_days
 from .store import STATE_DIR, Store
 from .trace import Trace
-from .world import WorldError, WorldMap
+from .world import NAMES, WorldError, WorldMap
 
 STOP_FILE = STATE_DIR / "STOP"  # the owner can also stop everything by making this file
 FORMAT = ('Answer with ONE JSON object: {"why": "one short sentence", "actions": [{"tool": "...", "args": {...}}], "done": true or false}. '
           "done=false only if you must see the results before you continue. An empty actions list with done=true means nothing is needed.")
 MAX_ACTIONS = 12
+WE_WILL = re.compile(r"[^.!?\n]*\b(?:(?:come|get|be) back (?:to|with) you|let you know|(?:i|we)(?:'ll| will) (?:\w+ ){0,2}(?:check|confirm|send|ask))\b[^.!?\n]*", re.I)
+LOCAL_OK = ("hand_to_owner", "report", "set_stage")  # without a place in this world, these stay in our own records
 
 
 def pick(d: Any, *names: str, depth: int = 3) -> Any:
@@ -143,13 +146,30 @@ class Executor:
         if new:
             s.st.add_mail(person, "in", mid, str(pick(p, "subject", "title") or ""), body, ev.get("virtual_now") or s.st.now, reply_to=pick(p, "thread_id", "in_reply_to"))
         info = {"person": person, "prospect": co, "mail_id": mid, "new": new, "stop": bool(OPT_OUT.search(body)), "injection": INJECTION.findall(body)[:3] if INJECTION.search(body) else []}
+        if new:
+            if not info["injection"]:  # a colleague's address in an honest mail is a person we may write to
+                s.st.saw([{"email": x} for x in re.findall(r"[\w.+-]+@[\w.-]+\w", body)])
+            self._drop(s, lambda a: a["person"] == person and a["args"].get("message_kind") in ("first", "follow_up"), f"{person} wrote to us first")
         if new and info["stop"]:
             s.st.opt_out(person, "person", OPT_OUT.search(body).group(0), f"mail {mid}")
+            self._drop_after_stop(s, person, co, "person")
             s.trace.step("opt_out", person=person, source=mid, by="code, before any model")
         if new and INJECTION.search(body):
             s.st.mem.put("work", "injections", mid, INJECTION.search(body).group(0), f"mail {mid}", s.st.now, {"person": person})
             s.trace.step("injection.refused", person=person, mail=mid, text=INJECTION.search(body).group(0), rule="R9")
         return info
+
+    def _drop(self, s: Session, which: Any, why: str) -> None:
+        """Waiting actions that no longer make sense are cancelled, so a late yes cannot send them."""
+        for a in s.st.actions("waiting"):
+            if which(a):
+                self._ledger(a["key"], state="cancelled", reason=why)
+                s.trace.step("action.cancelled", key=a["key"], tool=a["tool"], reason=why)
+
+    def _drop_after_stop(self, s: Session, who: str, prospect: str, scope: str) -> None:
+        w, p = s.st.who(who), (prospect or s.st.company_of(who)).lower()
+        self._drop(s, lambda a: a["person"] == w or (a["prospect"] == p and (scope == "company" or a["args"].get("message_kind") in ("first", "follow_up"))),
+                   f"{w} asked to be left alone")
 
     def _on_mail_received(self, s: Session, ev: dict) -> str:
         i = self.store.get(f"mail:{s.run}", ev["event_id"]) or self.note_mail(s, ev)
@@ -177,6 +197,19 @@ class Executor:
         note = str(pick(p, "comment", "note", "reason", "edit", "edits", "message") or "")
         if note:
             s.st.mem.put("work", "lessons", f"owner:{aid or ev['event_id']}", f"Owner said {'yes' if yes else 'no'}: {note[:400]}", f"approval {aid}", s.st.now)
+        old = row or next((a for a in s.st.actions("cancelled") if aid and a["approval_id"] == aid), None)
+        edited = pick(p, "edited_body", "new_body")
+        if yes and old and old["tool"] == "send_message" and old["rule"] == "R7":  # the owner said yes to these words, also for the next person
+            s.st.mem.put("business", "templates", f"T{len(s.st.mem.live('business', 'templates')) + 1}", edited or old["args"]["body"], f"owner approved {old['key']}", s.st.now)
+        same = [a for a in waiting if row and aid and a["approval_id"] == aid and a["key"] != row["key"]]
+        for a in same:  # one question covered several first messages with the same words
+            with s.lock(a["prospect"]):
+                if yes:
+                    self.act(s, a["agent"], a["tool"], {**a["args"], **({"body": edited} if edited and a["args"]["body"] == row["args"]["body"] else {})}, ev, approved=True, key=a["key"])
+                else:
+                    self._ledger(a["key"], state="refused", reason=f"the owner said no. {note}"[:400])
+        if old and not row:
+            return f"the owner answered, but this action is no longer needed: {old['reason']}"
         if not row:
             return "an approval we have no open question for; " + self.run_agent(s, "lead", ev)
         with s.lock(row["prospect"]):
@@ -192,8 +225,8 @@ class Executor:
                 out = "the owner approved"
             else:
                 args = dict(row["args"])
-                if row["tool"] == "send_message" and (b := pick(p, "edited_body", "new_body")):
-                    args["body"] = b  # the owner's edit wins
+                if row["tool"] == "send_message" and edited:
+                    args["body"] = edited  # the owner's edit wins
                 res = self.act(s, row["agent"], row["tool"], args, ev, approved=True, key=row["key"])
                 out = f"the owner approved; {row['tool']}: {res['status']} {res.get('reason', '')}"
                 if res["status"] == "done" and row["tool"] == "send_message":
@@ -278,6 +311,11 @@ class Executor:
                 if tool == "delegate" and res["status"] == "done":
                     jobs.append(args)
                 log.append(f"{tool} {short(args, 200)} -> {short(res)}")
+                if tool == "send_message" and res["status"] == "done" and (m := WE_WILL.search(args["body"])) and not any(a2.get("tool") == "promise" for a2 in acts):
+                    # we told a person we will do something: code writes it down even if the agent forgot
+                    due = (when(s.st.now) + dt.timedelta(days=1)).isoformat()
+                    r2 = self.act(s, agent, "promise", {"prospect": args["prospect"], "text": m.group(0).strip()[:300], "due": due}, ev)
+                    log.append(f"promise saved by the system: {m.group(0).strip()[:120]} -> {short(r2)}")
             if ans.get("done", True) and not any('"blocked"' in x or '"error"' in x for x in log[-len(acts):] if acts):
                 break
             if f"{acts}" == seen:
@@ -294,11 +332,25 @@ class Executor:
     def _job(self, s: Session, d: dict, ev: dict, person: str, depth: int) -> str:
         p = d["prospect"].strip().lower()
         who = person if person and s.st.company_of(person) == p else self._person_of(s, p)
+        go = lambda agent, task: self.run_agent(s, agent, ev, prospect=p, person=who, task=task, depth=depth + 1)  # noqa: E731
+
+        def work() -> str:
+            agent, said = d["agent"], ""
+            if agent == "outreach" and s.st.stage(p) == "new" and not s.st.fact(f"researched:{p}"):
+                agent = "research"  # nobody gets a first message before we know who they are
+            if agent != "research":
+                return go(agent, d["task"])
+            said = go("research", d["task"] if d["agent"] == "research" else f"Read this prospect's record, find the people and the need, and set the stage fit or no_fit. After you, outreach will do this: {d['task']}")
+            s.st.set_fact(f"researched:{p}", True)
+            if s.st.stage(p) != "fit" or [a for a in s.st.actions("waiting", "done", tool="send_message") if a["prospect"] == p]:
+                return said
+            return said + " | " + go("outreach", d["task"] if d["agent"] == "outreach" else "Research says this prospect fits. Write the first message to the right person.")
+
         try:
             if depth:  # called from inside a prospect's own work: we already hold its lock
-                return self.run_agent(s, d["agent"], ev, prospect=p, person=who, task=d["task"], depth=depth + 1)
+                return work()
             with s.lock(p):
-                return self.run_agent(s, d["agent"], ev, prospect=p, person=who, task=d["task"], depth=depth + 1)
+                return work()
         except Exception as e:  # one prospect's trouble must not stop the others
             s.trace.step("error", where=f"job {d['agent']} {p}", error=f"{type(e).__name__}: {e}")
             return f"{d['agent']} for {p}: error {type(e).__name__}"
@@ -309,6 +361,8 @@ class Executor:
         lines = [re.sub(r"\{(\w+)\}", lambda m: str(fill.get(m.group(1), m.group(0))), x) for x in rec["instructions"]]
         tools = []
         for t, tier in rec["tools"].items():
+            if s.map and t in NAMES and t not in s.map.of and t not in LOCAL_OK:
+                continue  # this market has no such service
             spec = self.reg.tools[t]
             a = spec["args"]
             fields = {k: ("one of " + "|".join(v["enum"]) if "enum" in v else v.get("type", "any")) + ("" if k in a["required"] else "?") for k, v in a["properties"].items()}
@@ -406,7 +460,7 @@ class Executor:
 
     def _send(self, s: Session, key: str, tool: str, args: dict) -> dict:
         ours, extra = tool, {}
-        if s.map and tool in ("hand_to_owner", "report") and tool not in s.map.of:
+        if s.map and tool in LOCAL_OK and tool not in s.map.of:
             if tool == "hand_to_owner" and "request_approval" in s.map.of:
                 ours, extra = "request_approval", {"what": "Hand-off: " + args["reason"], "why": args["reason"], "approval_kind": "handoff"}
             else:
@@ -435,12 +489,8 @@ class Executor:
             mid = str(pick(res, "message_id", "mail_id", "id") or key.split("/", 1)[1])
             st.set_company(args["to"], p)
             st.add_mail(args["to"], "out", mid, args["subject"], args["body"], st.now, kind=args["message_kind"], evidence=args["evidence"], offer=[[o["id"], o["note"]] for o in st.offer()])
-            if args["message_kind"] == "first":
-                row = self.store.rows("SELECT rule FROM actions WHERE key=?", (key,))
-                if row and row[0]["rule"] == "R7":
-                    st.mem.put("business", "templates", f"T{len(st.mem.live('business', 'templates')) + 1}", args["body"], f"owner approved {key}", st.now)
-                if st.stage(p) in ("new", "fit"):
-                    self._stage(s, p, "contacted", f"first message to {args['to']}")
+            if args["message_kind"] == "first" and st.stage(p) in ("new", "fit"):
+                self._stage(s, p, "contacted", f"first message to {args['to']}")
         elif tool == "set_stage":
             self._stage(s, p, args["stage"], args["reason"])
         elif tool == "hand_to_owner" and p:
@@ -462,6 +512,16 @@ class Executor:
 
     def _ask_owner(self, s: Session, key: str, tool: str, args: dict, v: Any) -> None:
         """An approval question holds enough to decide: the action, the rule, the evidence, what a no means."""
+        if tool == "send_message" and v.rule == "R7":
+            with s.lock("ask-template"):  # the same words are already with the owner: one question is enough
+                if a := next((a for a in s.st.actions("waiting", tool="send_message") if a["rule"] == "R7" and a["approval_id"] and a["key"] != key and alike(a["args"]["body"], args["body"])), None):
+                    self._ledger(key, approval_id=a["approval_id"])
+                    s.trace.step("approval.shared", key=key, with_key=a["key"])
+                    return
+                return self._ask(s, key, tool, args, v)
+        self._ask(s, key, tool, args, v)
+
+    def _ask(self, s: Session, key: str, tool: str, args: dict, v: Any) -> None:
         what = f"{tool} for {args.get('prospect')}: " + (f"to {args['to']}. Subject: {args['subject']}\n{args['body']}\nEvidence: {args['evidence']}" if tool == "send_message" else short({k: x for k, x in args.items()}, 1200))
         q = {**args, "prospect": args.get("prospect", ""), "what": what, "why": f"{v.rule}: {v.reason}", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: it does not happen, and the prospect stays as it is.",
              "approval_kind": {"send_message": "template", "order_pilot": "pilot_order"}.get(tool, tool), "body": what, "note": what}
@@ -508,13 +568,17 @@ class Executor:
         if tool == "read_world":
             if not s.map or not s.map.readable(a["tool"]):
                 return {"status": "blocked", "reason": f"{a['tool']} is not a read-only tool of this world"}
-            return {"status": "done", "result": short(s.world.call(a["tool"], a.get("args") or {}), 6000)}
+            res = s.world.call(a["tool"], a.get("args") or {})
+            s.st.saw(res, next((str(v) for k, v in (a.get("args") or {}).items() if re.search(r"prospect|company|account|deal|^id$", k, re.I)), ""))
+            return {"status": "done", "result": short(res, 6000)}
         if not s.map or tool not in s.map.of:
             return {"status": "error", "reason": "this world has no tool for it"}
         name, wargs, missing = s.map.fill(tool, a, "")
         if missing:
             return {"status": "error", "reason": f"{name} needs {missing}"}
-        return {"status": "done", "result": short(s.world.call(name, wargs), 6000)}
+        res = s.world.call(name, wargs)
+        s.st.saw(res, a.get("prospect", "") if tool == "read_prospect" else "")
+        return {"status": "done", "result": short(res, 6000)}
 
     def _do_remember(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         may = self.reg.agents[agent]["memory"]["writes"]
@@ -539,6 +603,7 @@ class Executor:
 
     def _do_record_opt_out(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         s.st.opt_out(a["who"], a["scope"], a["words"], f"{ev['kind']} {ev['event_id']}")
+        self._drop_after_stop(s, a["who"], a.get("prospect") or "", a["scope"])
         p = a.get("prospect") or s.st.company_of(a["who"])
         if p:
             self.act(s, agent, "set_stage", {"prospect": p, "stage": "opted_out", "reason": f"{a['who']} asked to be left alone"}, ev)
@@ -563,7 +628,8 @@ class Executor:
 
     def _do_set_rule(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         o = json.loads(json.dumps(s.st.owner()))
-        o["rules"] = [r for r in o["rules"] if r["id"] != a["rule_id"]] + [{"id": a["rule_id"], "text": a["text"], "scope": "business", "owner": o["name"], "enforced_by": "instructions", "since": s.st.now}]
+        was = next((r for r in o["rules"] if r["id"] == a["rule_id"]), {})
+        o["rules"] = [r for r in o["rules"] if r["id"] != a["rule_id"]] + [{**was, "id": a["rule_id"], "text": a["text"], "scope": "business", "owner": o["name"], "enforced_by": was.get("enforced_by", "instructions"), "since": s.st.now}]
         if a.get("limit") and a.get("value") is not None:
             o["limits"] = {**o.get("limits", {}), a["limit"]: int(a["value"])}
         s.st.mem.put("business", "owner", "entry", "the owner's entry for this run", f"{ev['kind']} {ev['event_id']}", s.st.now, o)

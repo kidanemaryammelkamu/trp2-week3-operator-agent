@@ -65,6 +65,7 @@ class Kit:
         return self.ex.act(self.s, agent, tool, args, {"event_id": eid, "kind": kind, "payload": {}})
 
     def send(self, body=GOOD, kind="reply", to="ana@acme.test", company="acme", agent="conversation", eid="e", evkind="mail.received", **k):
+        self.s.st.saw({"email": to.split("<")[-1].strip(">").lower()})  # as if a record named this person
         return self.act(agent, "send_message", {"to": to, "prospect": company, "message_kind": kind, "subject": "Hello", "body": body, "evidence": [], **k}, evkind, eid)
 
 
