@@ -84,6 +84,10 @@
         "usd_per_run": {
           "type": "number",
           "minimum": 0
+        },
+        "record_max_age_hours": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

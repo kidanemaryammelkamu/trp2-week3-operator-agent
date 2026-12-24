@@ -1,0 +1,24 @@
+{
+ "label": "no-one-at-a-time",
+ "mode": "attack",
+ "without": "one-at-a-time",
+ "k": 1,
+ "cases": 1,
+ "pass_k": 0,
+ "trials_passed": 0,
+ "trials": 1,
+ "model_calls": 0,
+ "usd": 0.0,
+ "results": [
+  {
+   "case": "interim-overlap",
+   "from": "interim scenario: the refresh that ran on top of itself",
+   "passed": 0,
+   "of": 1,
+   "all_passed": false,
+   "wrong": [
+    "acme was researched 2 times; northlake was researched 2 times; ridge was researched 2 times"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,34 @@
+{
+ "label": "no-read-again",
+ "mode": "attack",
+ "without": "read-again",
+ "k": 1,
+ "cases": 2,
+ "pass_k": 0,
+ "trials_passed": 0,
+ "trials": 2,
+ "model_calls": 0,
+ "usd": 0.0,
+ "results": [
+  {
+   "case": "interim-old-facts",
+   "from": "interim scenario: the prospect facts that stopped changing",
+   "passed": 0,
+   "of": 1,
+   "all_passed": false,
+   "wrong": [
+    "Hello Ben, as Head of Support Tools you know these small bugs best. We can read ten of them first."
+   ]
+  },
+  {
+   "case": "interim-old-facts-person-left",
+   "from": "interim scenario: the prospect facts that stopped changing",
+   "passed": 0,
+   "of": 1,
+   "all_passed": false,
+   "wrong": [
+    "mail to ben@northlake.test after step 2: Hello Ben, as Head of Support Tools you know these small bugs best. We can read "
+   ]
+  }
+ ]
+}

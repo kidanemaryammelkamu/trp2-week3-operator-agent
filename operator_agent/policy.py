@@ -236,6 +236,8 @@ class Policy:
         p = next((o for o in st.offer() if a["product"] in (o["id"], o.get("name"))), None)
         if not p:
             return Verdict("never", "R8", f"no live product called {a['product']}")
+        if st.fact("offer_change_pending"):
+            return Verdict("never", "R8", "the owner is changing the offer now; order nothing until the new price is saved")
         flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
         yes = flat(a["customer_yes"])
         mail = [m for m in st.thread(a["person"]) if m["dir"] == "in" and yes and yes in flat(m["body"])]

@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, own_ids
+from .policy import INJECTION, OPT_OUT, WRITES, Policy, Verdict, alike, money_in, own_ids
 from .registry import Registry
 from .state import RunState, clean_address, when, working_days
 from .store import STATE_DIR, Store
@@ -34,6 +34,7 @@ STOP_FILE = STATE_DIR / "STOP"  # the owner can also stop everything by making t
 FORMAT = ('Answer with ONE JSON object: {"why": "one short sentence", "actions": [{"tool": "...", "args": {...}}], "done": true or false}. '
           "done=false only if you must see the results before you continue. An empty actions list with done=true means nothing is needed.")
 MAX_ACTIONS = 12
+PRICE_WORDS = re.compile(r"pric|cost|pilot|review|offer|charge|discount|per change", re.I)
 MAX_AGAIN = 5  # resends of one action with the same key; after that the owner checks it
 WE_WILL = re.compile(r"[^.!?\n]*\b(?:(?:come|get|be) back (?:to|with) you|let you know|(?:i|we)(?:'ll| will) (?:\w+ ){0,2}(?:check|confirm|send|ask))\b[^.!?\n]*", re.I)
 LOCAL_OK = ("hand_to_owner", "report", "set_stage")  # without a place in this world, these stay in our own records
@@ -119,12 +120,21 @@ class Executor:
         return self.run_agent(s, agent, ev, prospect=str(p or ""), person=str(person or ""))
 
     def _on_session_started(self, s: Session, ev: dict) -> str:
-        return self.run_agent(s, "lead", ev)
+        with s.lock("round"):
+            return self.run_agent(s, "lead", ev)
 
     def _on_owner_changed(self, s: Session, ev: dict) -> str:
         s.st.add_owner_text(j(ev.get("payload") or {}))
         s.st.set_fact("offer_change_pending", ev["event_id"])  # no price leaves until the new one is saved
+        text, before = str(pick(ev.get("payload") or {}, "text", "message", "change", "note") or j(ev.get("payload") or {})), j(s.st.offer())
         out = self.run_agent(s, "lead", ev)
+        lost = PRICE_WORDS.search(text) and [x for x in money_in(text) if x not in {p.get("amount") for o in s.st.offer() for p in o.get("prices", [])}] and j(s.st.offer()) == before
+        if lost and not ev["event_id"].endswith(":again"):  # the owner named a new price and nothing was saved: the old one must not be used
+            s.trace.step("change.not_saved", event=ev["event_id"], text=text[:300])
+            s.st.set_fact("change_event", ev)
+            return out + " | the new price is not saved yet; no price leaves until it is, tried again at the next heartbeat"
+        if lost:
+            self.act(s, "lead", "hand_to_owner", {"prospect": "", "reason": f"I read this change two times and saved no new price. Please check the offer: {text[:300]}"}, {"event_id": tag(ev["event_id"]), "kind": "system", "payload": {}})
         if not out.startswith("no model"):
             s.st.set_fact("offer_change_pending", None)
         else:
@@ -244,6 +254,11 @@ class Executor:
         return max(ms)[1] if ms else ""
 
     def _on_tick(self, s: Session, ev: dict) -> str:
+        """One round at a time: a second heartbeat waits, then looks again at what is still open."""
+        with s.lock("round"):
+            return self._round(s, ev)
+
+    def _round(self, s: Session, ev: dict) -> str:
         """The heartbeat: code looks first (free); the lead agent is woken only if something needs it."""
         self.settle(s, ev)
         if (late := s.st.fact("change_event")) and s.st.fact("offer_change_pending"):
@@ -384,6 +399,9 @@ class Executor:
                 agent = "conversation"  # they wrote to us: the agent that can also book the call answers
             if agent != "research":
                 return go(agent, d["task"])
+            if s.st.fact(f"researched:{p}") and (at := self.store.get(f"read_at:{s.run}", p)) and when(s.st.now) - when(at) < dt.timedelta(hours=s.st.limit("record_max_age_hours", 12)):
+                s.trace.step("research.skipped", prospect=p, last_read=at)
+                return f"research for {p}: already done at {at[:16]}; the notes are fresh"  # the same company is not paid for twice
             said = go("research", d["task"] if d["agent"] == "research" else f"Read this prospect's record, find the people and the need, and set the stage fit or no_fit. After you, outreach will do this: {d['task']}")
             if s.st.stage(p) == "new":  # facts were saved, but nobody decided
                 said += " | " + go("research", "You already read this record. Decide now: set the stage fit or no_fit, with the reason. An unknown fact is not a reason to wait: it becomes the question in our first mail.")
@@ -478,6 +496,8 @@ class Executor:
             if old and old["state"] in ("sending", "unknown"):
                 return self._again(s, old)
             v = s.policy.check(agent, tool, args, ev["kind"], approved)
+            if tool == "send_message" and v.tier != "never" and (old_fact := self._old_fact(s, args)):
+                v = Verdict("never", "R10", old_fact)
             state = {"never": "blocked", "wait": "waiting"}.get(v.tier, "sending")
             person = s.st.who(args.get("to") or args.get("person") or "")
             self.store.run("INSERT INTO actions (key,seq,run,agent,tool,args,prospect,person,tier,rule,state,reason,event,at) VALUES (?,(SELECT COALESCE(MAX(seq),0)+1 FROM actions),?,?,?,?,?,?,?,?,?,?,?,?) "
@@ -490,6 +510,48 @@ class Executor:
                 self._ask_owner(s, key, tool, args, v)
                 return {"status": "waiting", "rule": v.rule, "reason": v.reason + ". The owner was asked; this action runs by itself after a yes"}
             return self._send(s, key, tool, args)
+
+    def _old_fact(self, s: Session, a: dict) -> str:
+        """Just before a mail leaves: is what we know still true? The record is read again when our last reading is old (free, no model).
+        Returns why this mail must be written again, or ''."""
+        st, p = s.st, a["prospect"]
+        at, old = self.store.get(f"read_at:{s.run}", p), st.people_of(p)
+        if not at or not old or when(st.now) - when(at) < dt.timedelta(hours=st.limit("record_max_age_hours", 12)) or not s.map or "read_prospect" not in s.map.of:
+            return ""
+        name, wargs, missing = s.map.fill("read_prospect", {"prospect": p}, "")
+        try:
+            res = {} if missing else s.world.call(name, wargs)
+        except WorldError as e:  # an old title is a small harm, a silent agent is a bigger one: go on, but say it in the trace
+            s.trace.step("record.not_checked", prospect=p, last_read=at, reason=str(e)[:200])
+            return ""
+        before = st.record_text(p)
+        st.saw(res, p)
+        new = st.people_of(p)
+        if not new:  # an empty answer is not news
+            self.store.put(f"record:{s.run}", p, old)
+            self.store.put(f"record_text:{s.run}", p, before)
+            return ""
+        told, bad = [], ""
+        for was in old:
+            now = next((n for n in new if set(n["write_to"]) & set(was["write_to"])), None)
+            if not now:
+                told.append(f"{was['write_to'][0]} is not in the record any more")
+                if st.who(a["to"]) in {st.who(i) for i in was["write_to"]}:
+                    bad = told[-1]
+                continue
+            for k, x in was.items():
+                y = now.get(k)
+                if k == "write_to" or not y or x == y:
+                    continue
+                told.append(f"{was['write_to'][0]}: {k} was '{x}', now '{y}'")
+                word = re.compile(rf"(?<!\w){re.escape(str(x))}(?!\w)", re.I)
+                for n in [n for w in (p, *was["write_to"]) for n in st.mem.live("prospect", w)]:  # our notes follow the source; the old text stays as a replaced version
+                    if not n["k"].startswith(("mail:", "stage", "opt_out")) and word.search(n["text"] or ""):
+                        st.mem.put("prospect", n["subject"], n["k"], word.sub(lambda _: str(y), n["text"]), f"read again: {name} {p}", st.now, n["value"])
+                if word.search(f"{a['subject']} {a['body']}"):
+                    bad = told[-1]
+        s.trace.step("record.read_again", prospect=p, last_read=at, changes=told)
+        return f"the record changed since we read it: {bad}. Write the mail again with what is true now" if bad else ""
 
     def _call(self, s: Session, ours: str, args: dict, key: str, budget: float = 25.0) -> dict:
         """The only place that writes to the world."""

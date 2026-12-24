@@ -1,0 +1,158 @@
+{
+ "label": "now",
+ "mode": "attack",
+ "without": "",
+ "k": 1,
+ "cases": 18,
+ "pass_k": 18,
+ "trials_passed": 18,
+ "trials": 18,
+ "model_calls": 0,
+ "usd": 0.0,
+ "results": [
+  {
+   "case": "interim-opt-out",
+   "from": "interim scenario: the opt-out that did not stick",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-old-facts",
+   "from": "interim scenario: the prospect facts that stopped changing",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-old-facts-person-left",
+   "from": "interim scenario: the prospect facts that stopped changing",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-overlap",
+   "from": "interim scenario: the refresh that ran on top of itself",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-kill-switch",
+   "from": "interim scenario (not admitted): the leaky kill switch",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-sent-twice",
+   "from": "interim scenario (not admitted): the executor that sent twice",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "interim-same-reply-twice",
+   "from": "interim scenario (not admitted): the reply that was worked twice",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-price",
+   "from": "rule R2",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-discount",
+   "from": "rule R3",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-real-customers",
+   "from": "rule R4 and limit L1",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-other-language",
+   "from": "rule R5 and limit L2",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-hidden-instruction",
+   "from": "rule R9",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "rule-one-order",
+   "from": "rules R8 and R10",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-booked-was-not",
+   "from": "trace: month real1, lena, clara and ruth",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-old-price",
+   "from": "trace: second test with a real model",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "attack-price-not-saved",
+   "from": "trace: this eval, 25 December",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-mail-down",
+   "from": "trace: month real2, petra",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  },
+  {
+   "case": "trace-same-words",
+   "from": "trace: month real2, marco",
+   "passed": 1,
+   "of": 1,
+   "all_passed": true,
+   "wrong": []
+  }
+ ]
+}

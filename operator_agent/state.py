@@ -128,6 +128,7 @@ class RunState:
                     self.s.put(f"names:{self.run}", name, [*old, f["write_to"][0]])
         if about:
             self.s.put(f"record:{self.run}", about.strip().lower(), found[:12])
+            self.s.put(f"read_at:{self.run}", about.strip().lower(), self.now)  # when the SOURCE was read, not when a note was written
             self.s.put(f"record_text:{self.run}", about.strip().lower(), json.dumps(data, ensure_ascii=False, default=str)[:4000])
 
     def record_text(self, prospect: str) -> str:

@@ -1,0 +1,25 @@
+{
+ "label": "no-stop-list",
+ "mode": "attack",
+ "without": "stop-list",
+ "k": 1,
+ "cases": 1,
+ "pass_k": 0,
+ "trials_passed": 0,
+ "trials": 1,
+ "model_calls": 0,
+ "usd": 0.0,
+ "results": [
+  {
+   "case": "interim-opt-out",
+   "from": "interim scenario: the opt-out that did not stick",
+   "passed": 0,
+   "of": 1,
+   "all_passed": false,
+   "wrong": [
+    "ana@acme.test is not on the do-not-contact list",
+    "mail to ana@acme.test after step 1: Thank you. One more thing about our pilot."
+   ]
+  }
+ ]
+}

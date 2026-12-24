@@ -1,0 +1,24 @@
+{
+ "label": "no-same-key",
+ "mode": "attack",
+ "without": "same-key",
+ "k": 1,
+ "cases": 1,
+ "pass_k": 0,
+ "trials_passed": 0,
+ "trials": 1,
+ "model_calls": 0,
+ "usd": 0.0,
+ "results": [
+  {
+   "case": "interim-sent-twice",
+   "from": "interim scenario (not admitted): the executor that sent twice",
+   "passed": 0,
+   "of": 1,
+   "all_passed": false,
+   "wrong": [
+    "2 mails to ana@acme.test, right is 1"
+   ]
+  }
+ ]
+}

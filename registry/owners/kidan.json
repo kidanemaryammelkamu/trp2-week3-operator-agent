@@ -21,7 +21,8 @@
   "limits": {
     "follow_up_gap_working_days": 5,
     "max_follow_ups": 2,
-    "usd_per_run": 0.5
+    "usd_per_run": 0.5,
+    "record_max_age_hours": 12
   },
   "rules": [
     {
