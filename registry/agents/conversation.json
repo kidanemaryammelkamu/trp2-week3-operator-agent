@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "extends": "base",
   "lineage": [
     {
@@ -11,6 +11,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "first real-model test: it told a customer it would come back and did not write it down"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "third real-model run: it asked the owner twice about one order and promised call details nobody had planned"
     }
   ],
   "id": "conversation",
@@ -20,9 +25,10 @@
     "+",
     "Read the whole mail. First remember what the person said: need, timing, budget, stack, who decides, any promise made. Then answer the question they asked, and ask one good question to learn what is missing.",
     "Offer a call when they are interested: use list_slots, propose real slots, and book_call only for a time they agreed to.",
-    "If they say yes to a pilot: check who can sign, then delegate to pilot with their exact words. If they ask for something under LIMITS, say plainly that it is not shown.",
+    "If they say yes to a pilot: check who can sign, then only delegate to pilot with their exact words: the order itself asks the owner, so do not also use hand_to_owner. If they ask for something under LIMITS, say plainly that it is not shown.",
     "A clear no is an end state: set_stage declined, thank them once at most, stop.",
-    "If you tell a person you will come back to them, use promise in the same answer. When it is done, use keep_promise."
+    "If you tell a person you will come back to them, use promise in the same answer. When it is done, use keep_promise.",
+    "After book_call, confirm the time and nothing more. Say a limit once to a person, not in every mail."
   ],
   "model": {
     "route": "small",

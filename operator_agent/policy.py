@@ -150,7 +150,7 @@ class Policy:
         if amounts and st.fact("offer_change_pending"):
             return Verdict("never", "R2", "the owner is changing the offer now; send no price until the new one is saved")
         if bad := [x for x in amounts if x not in allowed_money(st, prospect, body)]:
-            return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}")
+            return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}. If this person knows an older price, say the price has changed, name only the new one, and ask if they still want it")
         cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
         cuts |= {float(g["discount_percent"]) for g in granted(st, prospect) if g.get("discount_percent")}
         for m in PERCENT.finditer(body):
@@ -169,7 +169,7 @@ class Policy:
         support = cited + " " + " ".join(f"{o.get('delivers')} {o.get('terms')} {o.get('limits')} {o.get('capacity', '')}" for o in st.offer())
         if bad := loose_numbers(st, a["to"], body, support):
             return Verdict("never", "R4", f"these numbers have no source: {bad}. Cite the evidence that holds them, or remove them")
-        told = set(a.get("limits_told") or [])
+        told = set(a.get("limits_told") or []) | {x for m in st.actions("done", tool="send_message") if m["person"] == st.who(a["to"]) for x in m["args"].get("limits_told") or []}
         for o in st.offer():
             for lim in o.get("limits") or []:
                 hit = next((k for k in lim.get("keywords") or [] if re.search(rf"(?<!\w){re.escape(k)}(?!\w)", body, re.I)), None)
@@ -201,7 +201,7 @@ class Policy:
             return Verdict("never", "R6", f"already {len(done)} follow-ups without an answer; the limit is {top}. Set the stage to silent")
         days = working_days(when(out[-1]["at"]), when(st.now))
         if days < gap:
-            return Verdict("never", "R6", f"only {days} working days since our last mail; the owner's rule is {gap}")
+            return Verdict("never", "R6", f"only {days} working days since our last mail; the owner's rule is {gap}. If this is news they are waiting for (their order, the owner's answer), it is a reply, not a follow_up")
         return None
 
     def _template(self, a: dict) -> Verdict | None:
@@ -224,6 +224,11 @@ class Policy:
             return Verdict("never", "R8", "customer_yes is not in any mail from this person; copy their exact words")
         if when(mail[-1]["at"]) < when(p["since"]):
             return Verdict("never", "R8", "the yes is older than the current offer. Tell the person the current price and ask again; tell the owner")
+        # the price they said yes to: named in their own mail, or the last one we gave them before it
+        quoted = [m for m in st.thread(a["person"]) if m["dir"] == "out" and when(m["at"]) <= when(mail[-1]["at"]) and money_in(m["body"] or "")]
+        for text in (mail[-1]["body"], quoted[-1]["body"] if quoted else ""):
+            if [x for x in money_in(text) if x not in allowed_money(st, a["prospect"], text)]:
+                return Verdict("never", "R8", "this yes is for an old price. Do not order. Tell the person the price has changed, name only the current one, and ask again")
         busy = [x for x in st.actions("sending", "done", "waiting", tool="order_pilot")
                 if x["args"]["product"] == a["product"] and x["prospect"] != a["prospect"].lower() and not (x["result"] or {}).get("finished")]
         if busy and "one pilot" in str(p.get("capacity", "")).lower():
@@ -251,9 +256,8 @@ class Policy:
     def _set_offer(self, a: dict, event_kind: str) -> Verdict | None:
         text = " ".join(self.st.owner_texts())
         have = {num(x) for x in re.findall(r"\d[\d,]*(?:\.\d+)?", text)}
-        if event_kind == "session.started":  # our own registry was approved by the owner before the run
-            have |= {float(p["amount"]) for o in self.st.offer() if o["id"] == a["product"] for p in o.get("prices", []) if p.get("amount") is not None}
-        said = [p["amount"] for p in a["prices"]] + list(a.get("approved_discounts_percent") or [])
+        now = {p["id"]: p.get("amount") for o in self.st.offer() if o["id"] == a["product"] for p in o.get("prices", [])}
+        said = [p["amount"] for p in a["prices"] if now.get(p["id"]) != p["amount"]]  # a price that stays the same needs no new text + list(a.get("approved_discounts_percent") or [])
         if bad := [x for x in said if float(x) not in have]:
             return Verdict("never", "R2", f"{bad} is not in the owner's text")
         return self._owner_only(a, event_kind)

@@ -257,6 +257,9 @@ class Executor:
         gap, top = st.limit("follow_up_gap_working_days", 5), st.limit("max_follow_ups", 2)
         for person in sorted({n["subject"] for n in st.mem.live("prospect", None, "mail:")}):
             th, co = st.thread(person), st.company_of(person)
+            if (owe := st.owes(person)).startswith("new_price") and not st.opted_out(person) and st.stage(co) not in ("declined", "opted_out", "no_fit", "pilot_ordered"):
+                out.append(f"{co}: {person} knows an old price; tell them the price has changed and the new one (conversation)")
+                continue
             if st.opted_out(person) or st.stage(co) in ("declined", "opted_out", "no_fit", "call_booked", "pilot_ordered", "handed_to_owner"):
                 continue
             days = working_days(when(th[-1]["at"]), when(st.now))
@@ -385,7 +388,7 @@ class Executor:
         th = s.st.thread(who) if tool == "send_message" else []
         name = {
             "send_message": lambda: {"first": f"first:{who}", "follow_up": f"follow:{who}:{sum(m['dir'] == 'out' for m in th)}"}.get(
-                a.get("message_kind"), f"reply:{who}:{next((m['id'] for m in reversed(th) if m['dir'] == 'in'), '-')}" + ("" if ev["kind"] in ("mail.received", "tick") else f":{eid}")),
+                a.get("message_kind"), f"reply:{who}:{next((m['id'] for m in reversed(th) if m['dir'] == 'in'), '-')}" + ("" if ev["kind"] == "mail.received" else (":" + o if (o := s.st.owes(who)) else "") if ev["kind"] == "tick" else f":{eid}")),
             "book_call": lambda: f"call:{p}:{a.get('slot')}",
             "order_pilot": lambda: f"order:{p}:{a.get('product')}",
             "set_stage": lambda: f"stage:{p}:{a.get('stage')}:{eid}",
@@ -495,6 +498,10 @@ class Executor:
             self._stage(s, p, args["stage"], args["reason"])
         elif tool == "hand_to_owner" and p:
             self._stage(s, p, "handed_to_owner", args["reason"])
+        elif tool == "order_pilot":  # the price of an approved order stays true for this customer when the offer changes later
+            price = next((x.get("amount") for o in st.offer() if args["product"] in (o["id"], o.get("name")) for x in o.get("prices", []) if x["id"] == args.get("price_id", "pilot")), None)
+            if price is not None:
+                st.mem.put("business", f"granted:{p}", "ordered price", f"the price of the approved order for {p}", f"ledger {key}", st.now, {"amount": price})
         elif tool == "ask_owner_team":
             st.add_owner_text(j(res))
             st.mem.put("business", "owner_team", key.split("/", 1)[1], f"Q: {args['question']} A: {short(res, 800)}", f"{args.get('person') or 'owner team'}", st.now)
@@ -622,7 +629,14 @@ class Executor:
     def _do_set_offer(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
         s.st.mem.live("business", "offer")
         old = s.st.mem.get("business", "offer", a["product"])
-        new = {**((old or {}).get("value") or {}), **{k: v for k, v in a.items() if k != "product"}, "id": a["product"]}
+        was = (old or {}).get("value") or {}
+        new = {**was, **{k: v for k, v in a.items() if k not in ("product", "remove_prices")}, "id": a["product"]}
+        prices = {p["id"]: p for p in was.get("prices") or []}
+        before = {k: p.get("amount") for k, p in prices.items()}
+        prices.update({p["id"]: {**prices.get(p["id"], {}), **p} for p in a["prices"]})  # a price the owner did not name stays
+        new["prices"] = [p for k, p in prices.items() if k not in (a.get("remove_prices") or [])]
+        left = {p.get("amount") for p in new["prices"]}
+        new["old_amounts"] = sorted({x for x in [*before.values(), *(was.get("old_amounts") or [])] if x is not None and x not in left})
         s.st.mem.put("business", "offer", a["product"], f"offer {a['product']}", f"{ev['kind']} {ev['event_id']}", s.st.now, new)
         return {"status": "done", "replaced_old": bool(old)}
 

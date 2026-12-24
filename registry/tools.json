@@ -92,7 +92,7 @@
     }
   },
   "send_message": {
-    "description": "Send one mail to one person. message_kind: first, follow_up or reply. evidence: ids behind each claim. limits_told: ids of limits you state",
+    "description": "Send one mail to one person. message_kind: first; reply = an answer, or news they are waiting for (their order, the owner's decision); follow_up = a new nudge after silence. evidence: ids from OFFER behind each claim, [] if none. limits_told: ids of limits you state",
     "kind": "send",
     "args": {
       "type": "object",
@@ -240,7 +240,7 @@
     }
   },
   "order_pilot": {
-    "description": "Order a signed pilot. customer_yes: the customer's exact words",
+    "description": "Order a signed pilot; this also asks the owner. customer_yes: the customer's exact words. scope: the work the customer named, in their words",
     "kind": "order",
     "args": {
       "type": "object",
@@ -439,7 +439,7 @@
     }
   },
   "set_offer": {
-    "description": "Owner text only: save the current products, prices, evidence and limits",
+    "description": "Owner text only: save what the owner's text changes in a product. Prices you do not name stay as they are; remove_prices: ids the owner withdrew",
     "kind": "local",
     "args": {
       "type": "object",
@@ -535,6 +535,12 @@
           }
         },
         "terms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove_prices": {
           "type": "array",
           "items": {
             "type": "string"

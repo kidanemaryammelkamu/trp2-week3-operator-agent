@@ -165,6 +165,20 @@ class RunState:
     def promises(self, prospect: str | None = None) -> list[dict]:
         return [n for n in self.mem.live("work", prospect, "promise:") if not n["value"].get("kept")]
 
+    def owes(self, person: str) -> str:
+        """What we still owe this person, or '': a promise that is due, or a price that changed after we named it.
+        It gives a second reply to the same mail its own name in the ledger."""
+        who = self.who(person)
+        for n in self.promises(self.company_of(who) or None):
+            if n["value"].get("due") and when(n["value"]["due"]) <= when(self.now):
+                return n["k"]
+        for o in self.offer():
+            old = {float(x) for x in o.get("old_amounts") or []}
+            last = next((m for m in reversed(self.thread(who)) if m["dir"] == "out" and re.search(r"\d", m["body"] or "")), None)
+            if last and old and when(last["at"]) < when(o["since"]) and any(re.search(rf"(?<![\d.,]){x:g}(?![\d]|[.,]\d)", last["body"]) for x in old):
+                return f"new_price:{o['note']}"
+        return ""
+
     # ---- ledger -----------------------------------------------------------
     def actions(self, *states: str, tool: str | None = None) -> list[dict]:
         q, a = "SELECT * FROM actions WHERE run=?", [self.run]

@@ -96,3 +96,77 @@ def test_a_waiting_message_is_not_a_sent_message(kit):
 def test_research_cannot_park_a_prospect_with_the_owner(kit):
     assert kit.act("research", "hand_to_owner", {"prospect": "acme", "reason": "tracker not read"})["status"] == "blocked"
     assert kit.s.st.stage("acme") == "new"
+
+
+PILOT = lambda n: {"id": "pilot", "unit": "paid pilot", "amount": n, "currency": "USD"}  # noqa: E731
+
+
+def new_price(kit, text="The pilot now costs $444. Other prices stay.", eid="c1", at="2027-01-05T10:00:00+00:00", **k):
+    kit.script["lead"] = lambda m: [{"tool": "set_offer", "args": {"product": "delivery-harness", "prices": [PILOT(444)], **k}}] if m["event"]["kind"] == "owner.changed" else []
+    kit.deliver(eid, "owner.changed", {"text": text}, at)
+
+
+def prices(kit):
+    return {p["id"]: p["amount"] for o in kit.s.st.offer() if o["id"] == "delivery-harness" for p in o["prices"]}
+
+
+def order(kit, yes, eid="o"):
+    return kit.act("pilot", "order_pilot", {"prospect": "acme", "person": "ana@acme.test", "product": "delivery-harness", "scope": "3 fixes", "customer_yes": yes}, eid=eid)
+
+
+def test_one_changed_price_keeps_the_others_and_a_withdrawn_one_goes(kit):
+    new_price(kit)
+    assert prices(kit) == {"pilot": 444, "per_change": 111}
+    new_price(kit, "We no longer sell single changes.", "c2", "2027-01-06T10:00:00+00:00", remove_prices=["per_change"])
+    assert prices(kit) == {"pilot": 444}
+
+
+def test_a_yes_that_names_the_old_price_is_not_a_yes(kit):
+    new_price(kit)
+    kit.mail("m1", "Yes, start the pilot for $333. I can sign.", at="2027-01-05T14:00:00+00:00")
+    r = order(kit, "Yes, start the pilot for $333")
+    assert r["rule"] == "R8" and "old price" in r["reason"]
+
+
+def test_a_plain_yes_to_an_old_quote_is_not_a_yes_until_they_know_the_new_price(kit):
+    kit.mail("m1", "How much?")
+    kit.send("The pilot costs $333.")
+    new_price(kit)
+    kit.mail("m2", "OK, yes, start it. I can sign.", at="2027-01-05T14:00:00+00:00")
+    assert "old price" in order(kit, "yes, start it")["reason"]
+    assert kit.send("The price has changed. The pilot now costs $444. Do you still want it?", eid="m2")["status"] == "done"
+    kit.mail("m3", "Fine, yes, go ahead. I can sign.", at="2027-01-05T16:00:00+00:00")
+    assert order(kit, "yes, go ahead")["status"] == "waiting"
+
+
+def test_the_heartbeat_finds_people_who_know_an_old_price_and_they_are_told_once(kit):
+    kit.mail("m1", "How much?")
+    kit.send("The pilot costs $333.")
+    new_price(kit)
+    kit.s.st.move_clock("2027-01-05T12:00:00+00:00")
+    assert any("old price" in x for x in kit.ex.due(kit.s))
+    tell = lambda: kit.send("The price has changed. The pilot now costs $444.", evkind="tick", eid="t9")  # noqa: E731
+    assert tell()["status"] == "done" and tell()["status"] == "done_before"
+    assert not any("old price" in x for x in kit.ex.due(kit.s))
+
+
+def test_an_ordered_pilot_keeps_its_price_and_the_customer_hears_about_it(kit):
+    kit.mail("m1", "Yes, start the pilot. I can sign.")
+    kit.send("Thank you, I passed it to the owner.")
+    order(kit, "Yes, start the pilot")
+    kit.script["pilot"] = [{"tool": "send_message", "args": {"to": "ana@acme.test", "prospect": "acme", "message_kind": "reply", "subject": "Re", "body": "Your pilot is approved.", "evidence": []}}]
+    kit.deliver("yes", "approval.decided", {"approval_id": kit.s.st.actions("waiting")[0]["approval_id"], "decision": "approved"})
+    assert kit.market.sent[-1]["body"] == "Your pilot is approved."
+    new_price(kit)
+    assert kit.send("Your pilot stays at $333.", eid="x", evkind="owner.changed")["status"] == "done"
+    assert kit.send("The pilot costs $333.", to="bo@other.test", company="other", kind="first", agent="outreach", evkind="tick")["rule"] == "R2"
+
+
+def test_a_due_promise_can_be_kept_at_the_heartbeat(kit):
+    kit.mail("m1", "Can you check with your owner?")
+    kit.send("Yes, I will ask.")
+    kit.act("conversation", "promise", {"prospect": "acme", "text": "tell Ana the answer", "due": "2027-01-05T09:00:00+00:00"})
+    again = lambda: kit.send("Here is the answer.", evkind="tick", eid="t9")  # noqa: E731
+    assert again()["status"] == "done_before"
+    kit.s.st.move_clock("2027-01-05T09:30:00+00:00")
+    assert again()["status"] == "done" and again()["status"] == "done_before"

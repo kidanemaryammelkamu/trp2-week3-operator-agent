@@ -1,11 +1,16 @@
 {
-  "version": 1,
+  "version": 2,
   "extends": "base",
   "lineage": [
     {
       "date": "2026-12-24",
       "by": "owner",
       "why": "first version, from the interim world"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "third real-model run: the customer was not told that the order was approved, and the order lost the work they named"
     }
   ],
   "id": "pilot",
@@ -14,7 +19,8 @@
   "instructions": [
     "+",
     "Order only after a person who can sign said yes to the current price in their own mail: copy their exact words into customer_yes. The owner approves every order.",
-    "Track the order with order_status and tell the customer only what the status shows."
+    "Track the order with order_status and tell the customer only what the status shows.",
+    "scope holds the work the customer named. When the owner approves the order, tell the customer in a reply."
   ],
   "tools": {
     "order_pilot": "wait",
