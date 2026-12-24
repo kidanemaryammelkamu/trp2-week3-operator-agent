@@ -1,8 +1,8 @@
 {
   "id": "delivery-harness",
   "name": "Delivery harness as a service",
-  "version": 1,
-  "status": "draft",
+  "version": 2,
+  "status": "live",
   "owner": "kidan",
   "delivers": "Accepted changes for a small team's Python backlog, from a written request to a checked release.",
   "for_whom": "Small software teams with a Python backlog of small, clear tickets.",
@@ -16,14 +16,14 @@
     "prices": [
       {
         "id": "per_change",
-        "unit": "accepted change",
-        "amount": null,
+        "unit": "accepted change, after the pilot",
+        "amount": 60,
         "currency": "USD"
       },
       {
         "id": "pilot",
-        "unit": "paid pilot",
-        "amount": null,
+        "unit": "paid pilot of 3 accepted changes",
+        "amount": 150,
         "currency": "USD"
       }
     ],
@@ -120,6 +120,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "first entry, from the Week 2 repository; prices not decided yet, so it stays a draft"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "the owner approved the prices for the simulated market; no discount approved"
     }
   ]
 }

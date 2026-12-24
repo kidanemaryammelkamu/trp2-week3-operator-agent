@@ -1,8 +1,8 @@
 {
   "id": "backlog-review",
   "name": "Backlog review",
-  "version": 1,
-  "status": "draft",
+  "version": 2,
+  "status": "live",
   "owner": "kidan",
   "delivers": "A written review of a team's backlog: which tickets the harness could take and which it could not, with the reason.",
   "for_whom": "Teams that are not sure their backlog fits the harness.",
@@ -16,7 +16,7 @@
       {
         "id": "review",
         "unit": "written review",
-        "amount": null,
+        "amount": 80,
         "currency": "USD"
       }
     ],
@@ -53,6 +53,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "second product, to show a new product is a new entry"
+    },
+    {
+      "date": "2026-12-24",
+      "by": "owner",
+      "why": "the owner approved the prices for the simulated market; no discount approved"
     }
   ]
 }

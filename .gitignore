@@ -22,3 +22,4 @@ interim/
 # scratch working files
 work/
 .pytest_cache/
+.claude/
