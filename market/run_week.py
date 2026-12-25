@@ -82,7 +82,10 @@ def child(a: argparse.Namespace) -> None:
             mem.parent.mkdir(exist_ok=True)
             mem.write_text(json.dumps(st.mem.dump(), indent=1, ensure_ascii=False), encoding="utf-8")
         print(f"day {day:2} round {rnd}: {len(ms)} mails in, {len(mk.d['log']) - n} actions, {store.get('count', 'calls', 0)} calls, ${st.s.get('spend', 'total', 0.0):.4f}, {time.time() - t0:.0f}s", flush=True)
-    print(json.dumps(score(mk, ex, a.name), indent=1, ensure_ascii=False), flush=True)
+    git = lambda *x: subprocess.run(["git", *x], cwd=ROOT, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    result = {"run": a.name, "code_version": git("rev-parse", "--short", "HEAD") + ("+changes" if git("status", "--porcelain", "operator_agent", "registry", "market") else ""), "model": "stand-in, no model" if a.dummy else "see the trace", **score(mk, ex, a.name)}
+    (out / "score.json").write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+    print(json.dumps(result, indent=1, ensure_ascii=False), flush=True)
     os._exit(0)
 
 
