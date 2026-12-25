@@ -187,3 +187,13 @@ def test_a_post_needs_evidence_and_waits_for_the_owner(week):
     week.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])
     assert [(m["channel_id"], m["evidence_refs"]) for m in week.market.sent] == [("practice_linkedin", ["ev-ci-gate"])]
     assert post(good + " Again.", e="s2")["status"] == "blocked"
+
+
+def test_a_label_in_the_crm_is_no_request_to_stop(week):
+    week.market.leads["p2"]["reason"] = "Practice opt-out"
+    week.act("research", "read_prospect", {"prospect": "p2"})
+    stop = {"who": "Sana Farooq (p2_ops), Kestrel DevTools", "prospect": "p2", "scope": "person", "words": "Practice opt-out"}
+    assert week.act("lead", "record_opt_out", stop, "session.started")["rule"] == "R1" and not week.market.out
+    week.s.st.add_owner_text("Do not contact Kestrel DevTools.")  # the owner's own clear words are enough, and the person is found inside the long name
+    assert week.act("lead", "record_opt_out", {**stop, "words": "Do not contact Kestrel DevTools."}, "session.started")["status"] == "done"
+    assert week.s.st.opted_out("p2_ops") and week.market.out == {"p2_ops"}

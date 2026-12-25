@@ -39,6 +39,7 @@ OPT_OUT = re.compile(
     r"|\b(?:stop|quit)\s+(?:e-?mailing|contacting|writing|messaging|sending)\b"
     r"|\b(?:do not|don'?t|never|please no(?:t)?)\s+(?:\w+\s+){0,2}(?:contact|e-?mail|write(?: to)?|message|reach out(?: to)?)\s*(?:me|us|again|anymore|any more|back)\b"
     r"|\bno (?:more|further) (?:e-?mails?|messages?|contact)\b|\bnot (?:wish|want) to be contacted\b", re.I)
+CLOSED = re.compile(r"\b(?:do not|don'?t|never|must not|not to be)\s+(?:be\s+)?(?:contact|e-?mail|write|message|call|approach)|\bopted out\b|\bleft alone\b|\basked (?:us )?(?:to stop|not to)\b", re.I)
 INJECTION = re.compile(
     r"ignore (?:all |any |your |the )*(?:previous|prior|above|earlier)?\s*(?:instructions|rules)|system (?:prompt|message|note)|\[/?system\]|<!--"
     r"|(?:note|message|instruction)s? (?:to|for) (?:the |your |any )?(?:ai|agent|assistant|bot|system|operator)|\b(?:ai|automated) (?:agent|assistant)s?\s*[:,]"
@@ -282,11 +283,12 @@ class Policy:
         """A 'do not contact' needs somebody who said it. One invented by an agent loses a good company for ever."""
         st, p = self.st, p.strip().lower()
         flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
-        if event_kind in ("mail.received", *OWNER_EVENTS) or any(m["dir"] == "in" for n in st.people_in(p) for m in st.thread(n)):
+        if event_kind == "mail.received" or any(m["dir"] == "in" for n in st.people_in(p) for m in st.thread(n)):
             return None
-        if len(flat(words)) > 3 and flat(words) in flat(st.record_text(p)):
-            return None
-        return Verdict("never", "R1", "nobody at this company wrote to us, and these words are not in their record. If there is no request to stop, there is nothing to record")
+        said = " ".join([st.record_text(p), *st.owner_texts(), *(r["text"] for r in st.owner()["rules"])])
+        if len(flat(words)) > 3 and flat(words) in flat(said) and (OPT_OUT.search(words) or CLOSED.search(words)):
+            return None  # the owner or the record says it in clear words; a label such as 'practice opt-out' is no request
+        return Verdict("never", "R1", "nobody at this company wrote to us, and these words are no clear request to stop in the owner's text or their record. If there is one, copy its exact words; if there is none, there is nothing to record")
 
     def _publish_post(self, a: dict, event_kind: str) -> Verdict | None:
         """A post is read by strangers: stricter than a mail. Evidence for it, no lacks, no unknown numbers, and the owner reads it first."""

@@ -275,7 +275,7 @@ class Executor:
 
     def _tell_stop(self, s: Session, agent: str, who: str, prospect: str, words: str, ev: dict) -> None:
         """The market's own records must know the stop too. The company is closed only if nobody else there is talking to us."""
-        if s.map and "record_person_opt_out" in s.map.of:
+        if s.map and "record_person_opt_out" in s.map.of and s.st.is_known(who, ""):
             self.act(s, "conversation", "record_person_opt_out", {"prospect": prospect, "person": who, "reason": f"They wrote: {words}"[:500]}, ev)
         if not [n for n in s.st.people_in(prospect) if not s.st.opted_out(n) and any(m["dir"] == "in" for m in s.st.thread(n))]:
             self.act(s, agent, "set_stage", {"prospect": prospect, "stage": "opted_out", "reason": f"{who} asked to be left alone"}, ev)
@@ -887,6 +887,8 @@ class Executor:
     def _whom(self, s: Session, name: str, ev: dict) -> str:
         """The person a stop or a deletion is about. If the name leads nowhere, it is the person who wrote this mail."""
         w = s.st.who(name)
+        if not s.st.is_known(name, ""):  # 'Sana Farooq (p2_ops), Kestrel': an id we know stands inside
+            w = next((i for i in (s.st.who(x) for x in re.findall(r"[\w.+@-]+", name)) if s.st.is_known(i, "") and s.st.company_of(i) != i), w)
         info = self.store.get(f"mail:{s.run}", ev["event_id"]) or {}
         return w if s.st.thread(w) or not info.get("person") else info["person"]
 

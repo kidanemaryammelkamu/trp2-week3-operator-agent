@@ -197,7 +197,7 @@ class SimHours:
         lead = r.get("lead") or r
         contacts = [{k: p[k] for k in ("person_id", "name", "title")} for p in self._people(go)[1] if p["lead"] == a["prospect"]]
         return {"prospect_id": a["prospect"], "company": lead.get("company"), "team_size": lead.get("size"), "stage_in_crm": lead.get("stage"),
-                **({"note_of_the_owner": lead["reason"]} if lead.get("stage") == "new" and lead.get("reason") else {}), "contacts": contacts}
+                **({"crm_note": lead["reason"]} if lead.get("stage") == "new" and lead.get("reason") else {}), "contacts": contacts}
 
     def _list_slots(self, a: dict, go: Callable) -> dict:
         run = go("view").get("run") or {}
