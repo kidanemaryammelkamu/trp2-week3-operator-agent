@@ -708,5 +708,28 @@
         }
       }
     }
+  },
+  "publish_post": {
+    "description": "One short public post on the owner's own page; it waits for the owner. evidence: ids from OFFER, one for each claim",
+    "kind": "send",
+    "args": {
+      "type": "object",
+      "required": [
+        "text",
+        "evidence"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
   }
 }

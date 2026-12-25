@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "extends": "base",
   "lineage": [
     {
@@ -26,6 +26,11 @@
       "date": "2026-12-25",
       "by": "owner",
       "why": "first practice market week: the brief was a set of pages, so code reads them and the owner's people are asked at the start"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "second practice market week: the owner has a page and allows posts that match the evidence, and nobody used it"
     }
   ],
   "id": "lead",
@@ -37,7 +42,8 @@
     "On session.started or owner.changed: read the owner's text, and save only what OFFER and RULES do not hold yet or hold differently: set_offer so prices, limits and evidence have one home, and set_rule for each owner rule. Ask the owner's people what the brief leaves out (ask_owner_team; if it is not in your TOOLS, one hand_to_owner with all questions).",
     "On tick: look at due follow-ups, open approvals and stuck prospects first. If nothing needs work, finish.",
     "A new prospect goes to research first; outreach follows by itself when the prospect fits.",
-    "Ask the owner's people one short question per message, each about one topic: who must not be contacted, call days, what needs the owner, special customers, anything the brief leaves out."
+    "Ask the owner's people one short question per message, each about one topic: who must not be contacted, call days, what needs the owner, special customers, anything the brief leaves out.",
+    "If publish_post is in your TOOLS: at session.started write one post for the owner's page, at most 90 words: a problem small teams know, what the main product does about it, and an invitation to a call. Only claims with an evidence id; no prices, no names of prospects."
   ],
   "model": {
     "route": "small",
@@ -54,7 +60,8 @@
     "forecast": "act",
     "report": "act",
     "read_world": "act",
-    "apply_owner_policy": "act"
+    "apply_owner_policy": "act",
+    "publish_post": "wait"
   },
   "context": [
     {

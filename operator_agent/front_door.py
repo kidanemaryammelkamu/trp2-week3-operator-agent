@@ -121,6 +121,15 @@ class FrontDoor:
         ans = {"event_id": eid, "status": "accepted", "summary": "still working on it"} if not (finished and row) else {"event_id": eid, **row}
         return self.store.put_first(f"answer:{run}", eid, ans)[0]
 
+    def webhook(self, wid: str, kind: str, body: Any, run_id: str = "") -> dict:
+        """News from a service, such as the owner's decision. Same path as deliver: saved first, worked once. Answered within 10 s."""
+        body = body if isinstance(body, dict) else {}
+        kind, data = kind or str(body.get("type") or ""), body.get("data") if isinstance(body.get("data"), dict) else body
+        run = run_id or self.store.get("door", "current", "")
+        if run and kind == "approval.decided":
+            self._start(run, {"event_id": f"hook:{wid}", "kind": kind, "virtual_now": None, "payload": data}).wait(min(8, self.within))  # its timestamp may be wall time, so it never moves our clock
+        return {}
+
     def _start(self, run: str, ev: dict) -> threading.Event:
         """Save the event first, then work. A second copy of the event waits for the first one."""
         import json

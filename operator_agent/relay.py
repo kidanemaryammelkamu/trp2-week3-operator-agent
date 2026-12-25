@@ -94,6 +94,12 @@ class Relay:
                 self.tasks.add(t)
                 t.add_done_callback(self.tasks.discard)
 
+    async def _ack(self, mid: str) -> None:
+        try:
+            await self._call("endpoint_inbox_ack", {"message_id": mid}, 10)
+        except Exception as e:
+            log(f"ack failed: {type(e).__name__}; the work goes on")
+
     async def _handle(self, item: dict) -> None:
         t0, mid, kind, tool = time.monotonic(), item.get("message_id", ""), item.get("kind"), item.get("tool") or ""
         args, run = item.get("args") or {}, str(item.get("run_id") or "")
@@ -106,11 +112,11 @@ class Relay:
                 else:
                     job = loop.run_in_executor(self.stops if tool == "stop" else self.work, self.door.call, tool, args, run)  # first save and work ...
                     if tool in SLOW:
-                        try:
-                            await self._call("endpoint_inbox_ack", {"message_id": mid}, 10)  # ... then say "got it": a broken line here must not lose the event
-                        except Exception as e:
-                            log(f"ack failed: {type(e).__name__}; the work goes on")
+                        await self._ack(mid)  # ... then say "got it": a broken line here must not lose the event
                     reply["output"] = await job
+            elif kind == "webhook":  # the owner's yes or no comes this way, not through deliver
+                await self._ack(mid)
+                reply["output"] = await loop.run_in_executor(self.work, self.door.webhook, str(item.get("webhook_id") or mid), str(item.get("type") or ""), item.get("body"), run)
             elif kind == "probe":
                 reply["output"] = {"status": 200, "body": {"ok": True, "service": "operator-agent"}}
             else:

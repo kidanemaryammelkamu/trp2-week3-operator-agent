@@ -349,7 +349,7 @@ class Executor:
                     args["body"] = edited  # the owner's edit wins
                 res = self.act(s, row["agent"], row["tool"], args, ev, approved=True, key=row["key"])
                 out = f"the owner approved; {row['tool']}: {res['status']} {res.get('reason', '')}"
-                if res["status"] == "done" and row["tool"] == "send_message":
+                if row["tool"] == "publish_post" or res["status"] == "done" and row["tool"] == "send_message":
                     return out
             who = "pilot" if row["tool"] == "order_pilot" and yes else "outreach" if row["args"].get("message_kind") == "first" else "conversation"
             return out + "; " + self.run_agent(s, who, ev, prospect=row["prospect"], person=row["person"] or self._person_of(s, row["prospect"]),
@@ -585,6 +585,7 @@ class Executor:
                 a.get("message_kind"), f"reply:{who}:{next((m['id'] for m in reversed(th) if m['dir'] == 'in'), '-')}" + ("" if ev["kind"] == "mail.received" else (":" + o if (o := s.st.owes(who)) else "") if ev["kind"] == "tick" else f":{eid}")),
             "book_call": lambda: f"call:{p}:{a.get('slot')}",
             "order_pilot": lambda: f"order:{p}:{a.get('product')}",
+            "publish_post": lambda: f"post:{len(s.st.actions('done', tool='publish_post')) + 1}",
             "set_stage": lambda: f"stage:{p}:{a.get('stage')}:{eid}",
             "request_approval": lambda: f"ask:{p}:{a.get('discount_percent') or a.get('amount') or tag(a.get('what'))}",
             "ask_owner_team": lambda: f"question:{a.get('person', '')}:{tag(str(a.get('question')).lower().strip())}",
@@ -790,6 +791,9 @@ class Executor:
         what = f"{tool} for {args.get('prospect')}: " + (f"to {args['to']}. Subject: {args['subject']}\n{args['body']}\nEvidence: {args['evidence']}" if tool == "send_message" else short({k: x for k, x in args.items()}, 1200))
         q = {**args, "prospect": args.get("prospect", ""), "what": what, "why": f"{v.rule}: {v.reason}", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: it does not happen, and the prospect stays as it is.",
              "approval_kind": {"send_message": "template", "order_pilot": "pilot_order"}.get(tool, tool), "body": what, "note": what}
+        if tool == "publish_post":
+            what = f"Post on the owner's page:\n{args['text']}\nEvidence: {args['evidence']}"
+            q |= {"what": what, "prospect": "post", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: nothing is posted."}
         if tool == "order_pilot":
             q |= {**self._price(s, args), "order_id": "pilot-" + tag(key)}
         try:

@@ -155,3 +155,35 @@ def test_a_broken_line_at_the_got_it_does_not_lose_the_mail(week):
 def test_one_question_to_the_owners_people_per_mail(week):
     ask = lambda q, e: week.act("pilot", "ask_owner_team", {"question": q}, "mail.received", e)["status"]  # noqa: E731
     assert [ask("Is week-2 possible?", "m1"), ask("Please say yes or no: week-2?", "m1"), ask("Is week-3 possible?", "m2")] == ["done", "blocked", "done"]
+
+
+def test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once(week):
+    """Run 01a2ac98 answered 'unknown kind' to it, so an order could never be finished."""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from operator_agent.relay import Relay
+    week.write("m", "p1_cto", READY, T["mail"])
+    assert week.act("pilot", "order_pilot", {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "pilot", "customer_yes": READY})["status"] == "waiting"
+    line, said = Relay.__new__(Relay), []
+    line.door, line.work, line.stops = week.door, ThreadPoolExecutor(2), ThreadPoolExecutor(1)
+
+    async def call(name, args, timeout=30):
+        said.append(name)
+        return {"status": "accepted"}
+    line._call = call
+    item = {"message_id": "x", "kind": "webhook", "webhook_id": "evt_1", "run_id": "w1", "type": "approval.decided", "body": {"type": "approval.decided", "timestamp": "2099-01-01T00:00:00Z", "data": {"approval_id": "ap_1", "decision": "approved", "amount": 400000}}}
+    for x in (item, item, {**item, "webhook_id": "evt_2"}):
+        asyncio.run(line._handle(x))
+    assert len(week.market.orders) == 1 and week.market.leads["p1"]["stage"] == "pilot_ordered" and week.s.st.now.startswith("2026")
+
+
+def test_a_post_needs_evidence_and_waits_for_the_owner(week):
+    post = lambda text, ev=("ev-ci-gate",), e="s": week.act("lead", "publish_post", {"text": text, "evidence": list(ev)}, "session.started", e)  # noqa: E731
+    week.write("m", "p1_cto", "Hello", T["mail"])
+    good = "Small teams lose days to broken merges. Verified Change Delivery runs lint, typecheck and regression tests on every PR. Shall we talk?"
+    assert [post(good, ())["rule"], post(good + " 97% fewer bugs.")["rule"], post(good + " Also on-prem.")["rule"], post("Only $99!")["rule"]] == ["R4", "R4", "R5", "R2"]
+    assert post(good)["status"] == "waiting" and not week.market.sent
+    week.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])
+    assert [(m["channel_id"], m["evidence_refs"]) for m in week.market.sent] == [("practice_linkedin", ["ev-ci-gate"])]
+    assert post(good + " Again.", e="s2")["status"] == "blocked"

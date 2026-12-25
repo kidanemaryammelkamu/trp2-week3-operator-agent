@@ -104,6 +104,7 @@ OURS = [
     ours("request_approval", ["reason"], prospect=S, what=S, reason=S, amount=N, discount_percent=N, product=S, order_id=S),
     ours("order_pilot", ["prospect", "product", "amount", "order_id", "scope"], prospect=S, product=S, amount=N, order_id=S, scope=S, start_week=S, approval_id=S, discount_percent=N, discount_approval=S),
     ours("ask_owner_team", ["question"], person=S, question=S), ours("hand_to_owner", ["reason"], prospect=S, reason=S), ours("report", ["text"], text=S),
+    ours("publish_post", ["text", "evidence"], text=S, evidence={"type": "array"}),
     ours("apply_owner_policy", ["min_price", "min_company_size"], min_price=N, min_company_size=N),
 ]
 THEIRS = ("policy_list", "policy_read", "calendar_list_bookings", "world_channel_metrics")  # theirs, read-only, open to agents under their own names
@@ -120,7 +121,12 @@ class SimHours:
         return {"crm_upsert_lead", "world_channel_send", "policy_read"} <= names
 
     def tools(self) -> list[dict]:
-        return OURS + [{**t, "read_only": True} for t in self.inner.tools() if t["name"] in THEIRS]
+        try:
+            self._channel(lambda n, a=None: self.inner.call(n, a or {}), "linkedin")
+            mine = OURS
+        except WorldError:  # no page of the owner in this market
+            mine = [t for t in OURS if t["name"] != "publish_post"]
+        return mine + [{**t, "read_only": True} for t in self.inner.tools() if t["name"] in THEIRS]
 
     def close(self) -> None:
         getattr(self.inner, "close", lambda: None)()
@@ -152,8 +158,8 @@ class SimHours:
     def _channel(self, go: Callable, kind: str) -> dict:
         if kind not in self._own:
             cs = go("world_channel_list").get("channels") or []
-            if kind == "email":
-                hit = [c for c in cs if "email" in c["kind"] and not str(c.get("owner")).startswith("person:")]
+            if kind != "slack":
+                hit = [c for c in cs if kind in c["kind"] and not str(c.get("owner")).startswith("person:")]
             else:
                 hit = sorted((c for c in cs if "slack" in c["kind"]), key=lambda c: "approv" not in f"{c.get('handle')}{c['id']}")
             if not hit:
@@ -299,6 +305,10 @@ class SimHours:
 
     def _report(self, a: dict, go: Callable) -> dict:
         return go("teamchat_post", {"channel": self._channel(go, "slack")["handle"], "text": a["text"][:2000]}, "post")
+
+    def _publish_post(self, a: dict, go: Callable) -> dict:
+        return go("world_channel_send", {"channel_id": self._channel(go, "linkedin")["id"], "format": "text", "payload": {"text": a["text"], "body": a["text"]}, "campaign_id": "owner-page",
+                                         "evidence_refs": [e for e in a["evidence"] if re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,99}", e)]}, "post")
 
     def _apply_owner_policy(self, a: dict, go: Callable) -> dict:
         return go("crm_apply_owner_policy", {"min_price_cents": cents(a["min_price"]), "min_free_company_size": int(a["min_company_size"])}, "policy")

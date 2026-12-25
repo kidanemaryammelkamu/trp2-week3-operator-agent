@@ -288,6 +288,25 @@ class Policy:
             return None
         return Verdict("never", "R1", "nobody at this company wrote to us, and these words are not in their record. If there is no request to stop, there is nothing to record")
 
+    def _publish_post(self, a: dict, event_kind: str) -> Verdict | None:
+        """A post is read by strangers: stricter than a mail. Evidence for it, no lacks, no unknown numbers, and the owner reads it first."""
+        st, body = self.st, a["text"]
+        ev = {e["id"]: e for o in st.offer() for e in o.get("evidence") or []}
+        if not a["evidence"] or [e for e in a["evidence"] if e not in ev]:
+            return Verdict("never", "R4", f"every claim in a post needs evidence. Known: {sorted(ev)}")
+        if (last := [x for x in st.actions("sending", "done", "waiting", tool="publish_post") if x["args"]["text"] != body]) and working_days(when(last[-1]["at"]), when(st.now)) < 5:
+            return Verdict("never", "R6", "one post in five working days is enough")
+        if m := BLANKS.search(body) or SURE.search(body):
+            return Verdict("never", "R4", f"'{m.group(0)}' cannot stand in a post")
+        if bad := [x for x in money_in(body) if st.fact("offer_change_pending") or x not in allowed_money(st, "", body)]:
+            return Verdict("never", "R2", f"{bad} is not an approved price now")
+        cited = " ".join(ev[e]["claim"] for e in a["evidence"]) + " ".join(f"{o.get('name')} {o.get('delivers')}" for o in st.offer())
+        if bad := loose_numbers(st, "", body, cited):
+            return Verdict("never", "R4", f"these numbers have no source in the evidence you cite: {bad}")
+        if hit := next((k for o in st.offer() for x in o.get("limits") or [] for k in x.get("keywords") or [] if re.search(rf"(?<!\w){re.escape(k)}(?!\w)", body, re.I)), None):
+            return Verdict("never", "R5", f"a post does not speak about '{hit}', which we do not have")
+        return Verdict("wait", "R7", "a public post waits for the owner")
+
     def _ask_owner_team(self, a: dict, event_kind: str) -> Verdict | None:
         """A person needs time to answer. One good question per mail; then we work with what we know."""
         ev = a.pop("_event", "")

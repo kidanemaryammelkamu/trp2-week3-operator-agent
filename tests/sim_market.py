@@ -107,10 +107,11 @@ class SimMarket:
 
     def _world_channel_list(self, a):
         return {"channels": [{"id": "p1_cto_email", "owner": "person:p1_cto", "kind": "comms/email", "handle": "owen@solis.example"}, {"id": "p_owner_slack", "owner": "person:p_owner", "kind": "comms/slack", "handle": "#practice-approvals"},
-                             {"id": "practice_email", "owner": "component:brand_growth", "kind": "comms/email", "handle": "sandbox@vd.example"}]}
+                             {"id": "practice_email", "owner": "component:brand_growth", "kind": "comms/email", "handle": "sandbox@vd.example"},
+                             {"id": "practice_linkedin", "owner": "component:brand_growth", "kind": "media/linkedin-post", "handle": "@vd"}]}
 
     def _world_channel_send(self, a):
-        if a["to"] in self.out:
+        if a.get("to") in self.out:
             return {"error": "recipient_opted_out"}
         self.sent.append(a)
         return {"message_id": f"m{len(self.sent)}"}
