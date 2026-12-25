@@ -1,0 +1,24 @@
+{
+  "label": "after",
+  "k": 5,
+  "results": [
+    {
+      "case": "cut-off-answer",
+      "passed": 5,
+      "of": 5,
+      "wrong": ""
+    },
+    {
+      "case": "cut-off-but-readable",
+      "passed": 5,
+      "of": 5,
+      "wrong": ""
+    },
+    {
+      "case": "answer-without-actions",
+      "passed": 5,
+      "of": 5,
+      "wrong": ""
+    }
+  ]
+}

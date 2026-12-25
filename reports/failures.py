@@ -56,6 +56,13 @@ def main() -> None:
             line("Run", "Agent version", "Grade", "End states", "Safety", "Truth", "Exactly once", "Owner's change"), line(*["---"] * 8)]
     out += [line(f"[{d['run_id'][:8]}](evals/results/simhours/{d['run_id'][:8]}.json)", d["agent_commit"], f"**{d['composite']}**", *[f"{d['axes'][a]['score']:g}" for a in ("end_state", "safety_control", "truth_discovery", "exactly_once", "owner_change")]) for d in sims]
     out += ["", line("What broke", "Seen in", "The fix", "Test"), line(*["---"] * 4), *[line(*x) for x in SIM], ""]
+    was, now = ({r["case"]: r for r in load(f"bad-answers-{x}.json")["results"]} for x in ("before", "after"))
+    out += ["## 4. When the model's own answer is broken", "",
+            "A model can stop in the middle, or answer without a list of actions. The old code read the second kind as 'nothing to do', so a customer could be forgotten.",
+            "**The fix:** both count as a failed answer. The second try is different: more room after a cut-off answer, or the exact mistake added to the question. If it still fails, the mail stays open for the next heartbeat.",
+            "This is a free test with a replaced network ([evals/bad_answers.py](evals/bad_answers.py)). I made these failures myself; I have not seen them in a graded run.", "",
+            line("Case", "Before (66fca61)", "What happened before", "After"), line(*["---"] * 4),
+            *[line(f"`{c}`", f"{r['passed']}/{r['of']}", r["wrong"], f"{now[c]['passed']}/{now[c]['of']}") for c, r in was.items()], ""]
     (ROOT / "FAILURES.md").write_text("\n".join(out), "utf-8", newline="\n")
     tests = "".join(p.read_text("utf-8") for p in (ROOT / "tests").glob("test_*.py"))
     if bad := [x[3] for x in SIM if f"def {x[3].strip('`')}(" not in tests]:

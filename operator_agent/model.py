@@ -55,6 +55,18 @@ def parse(text: str) -> dict:
     return d
 
 
+class CutOff(ValueError):
+    """The model stopped because its room was full, so the end is missing."""
+
+
+def usable(d: dict) -> dict:
+    """An answer without a list of actions is a failure, not a finished piece of work: a customer could be forgotten."""
+    acts = d.get("actions")
+    if not isinstance(acts, list) or any(not isinstance(a, dict) or not isinstance(a.get("tool"), str) for a in acts):
+        raise ValueError('"actions" must be a list of {"tool": "...", "args": {...}}; use [] if nothing is needed')
+    return d
+
+
 class Model:
     """ask() -> (answer dict, usage dict). `fake` replaces the network in tests and costs nothing."""
 
@@ -72,14 +84,20 @@ class Model:
             agent_day_usd: float, run_usd: float, meta: dict | None = None) -> tuple[dict, dict]:
         if self.fake:
             return self.fake(system, user, meta or {}), {"model": "fake", "tokens_in": 0, "tokens_out": 0, "usd": 0.0}
-        why = "no model in the route"
+        why, first = "no model in the route", user
         for m in ROUTES[route]:
             for _ in range(2):
                 try:
                     return self._one(m, system, user, run, agent, day, max_tokens, agent_day_usd, run_usd)
                 except ModelDown:
                     raise
-                except Exception as e:  # busy, network, or an answer that is not JSON: once more, then the next model
+                except CutOff:  # the same question in the same room would be cut again
+                    why, max_tokens = f"{m}: cut off", min(max_tokens * 2, 4000)
+                    user = first + "\n\nYour last answer was too long and was cut off. Answer again, shorter, as one complete JSON object."
+                except ValueError as e:  # say what was wrong, so the next answer can be better
+                    why = f"{m}: {str(e)[:120]}"
+                    user = first + f"\n\nYour last answer could not be used: {str(e)[:200]}. Answer again as one JSON object in the asked form."
+                except Exception as e:  # busy or network: once more, then the next model
                     why = f"{m}: {type(e).__name__}: {str(e)[:120]}"
         if _env("MODEL_BACKUP") == "on":
             try:
@@ -118,11 +136,17 @@ class Model:
             tin, tout = int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0)
             cost = float(u["cost"]) if isinstance(u.get("cost"), (int, float)) else (tin * pin + tout * pout) / 1e6
             use = {"model": m, "tokens_in": tin, "tokens_out": tout, "usd": round(cost, 8)}
-            ans = parse(((d.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+            choice = (d.get("choices") or [{}])[0]
+            if choice.get("finish_reason") == "length":
+                raise CutOff("cut off")
+            ans = usable(parse((choice.get("message") or {}).get("content") or ""))
             out = "ok"
             return ans, use
+        except CutOff:
+            out = "cut off"
+            raise
         except ValueError:
-            out = "not json"
+            out = "not usable"
             raise
         finally:
             with self._lock:
@@ -142,7 +166,9 @@ class Model:
             d = r.json()
             u = d.get("usageMetadata") or {}
             use = {"model": GEMINI_BACKUP, "tokens_in": u.get("promptTokenCount", 0), "tokens_out": u.get("candidatesTokenCount", 0), "usd": 0.0}
-            ans = parse(d["candidates"][0]["content"]["parts"][0]["text"])
+            if d["candidates"][0].get("finishReason") == "MAX_TOKENS":
+                raise CutOff("cut off")
+            ans = usable(parse(d["candidates"][0]["content"]["parts"][0]["text"]))
             out = "ok"
             return ans, use
         finally:

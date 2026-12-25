@@ -73,3 +73,41 @@ def test_budget_and_stop_note(tmp_path, monkeypatch):
 
 def test_parse_forgives_wrapping():
     assert parse('```json\n{"a": 1}\n```') == {"a": 1} and parse('Sure! {"a": 2} done') == {"a": 2}
+
+
+def _model_that_answers(tmp_path, monkeypatch, *answers):
+    """The network is replaced: each call gets the next (text, finish_reason); the last one repeats."""
+    from types import SimpleNamespace
+
+    import httpx2
+    import operator_agent.model as mod
+    seen = []
+
+    def post(url, json, **k):
+        text, end = answers[min(len(seen), len(answers) - 1)]
+        seen.append(json)
+        return SimpleNamespace(status_code=200, json=lambda: {"choices": [{"message": {"content": text}, "finish_reason": end}], "usage": {"cost": 0.0}})
+    monkeypatch.setattr(httpx2, "post", post)
+    monkeypatch.setattr(mod, "STOP_MODEL", tmp_path / "none")
+    monkeypatch.setattr(mod, "_env", lambda n, d="": "not-a-key" if n == "OPENROUTER_API_KEY" else d)
+    monkeypatch.setattr(Model, "_log", staticmethod(lambda *a: None))
+    m = Model(Store(tmp_path / "m.db"), total_usd=1.0)
+    return seen, lambda: m.ask("s", "u", run="r", agent="lead", day="d", route="small", max_tokens=500, agent_day_usd=1, run_usd=1)[0]
+
+
+def test_cut_off_answer_gets_more_room(tmp_path, monkeypatch):
+    seen, ask = _model_that_answers(tmp_path, monkeypatch, ('{"why": "x"}', "length"), ('{"actions": []}', "stop"))
+    assert ask() == {"actions": []}
+    assert [b["max_tokens"] for b in seen] == [500, 1000] and "cut off" in seen[1]["messages"][1]["content"]
+
+
+def test_answer_without_actions_is_asked_again_with_the_error(tmp_path, monkeypatch):
+    seen, ask = _model_that_answers(tmp_path, monkeypatch, ('{"why": "x", "done": true}', "stop"), ('{"actions": []}', "stop"))
+    assert ask() == {"actions": []} and '"actions" must be a list' in seen[1]["messages"][1]["content"]
+
+
+def test_answer_that_stays_bad_is_no_answer(tmp_path, monkeypatch):
+    seen, ask = _model_that_answers(tmp_path, monkeypatch, ('{"actions": ["send"]}', "stop"))
+    with pytest.raises(ModelDown):
+        ask()
+    assert len(seen) == 4

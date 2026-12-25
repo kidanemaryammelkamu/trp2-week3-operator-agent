@@ -117,6 +117,7 @@ The practice market showed failures that my own market had missed. The grades co
 | [01a2ac86](evals/results/simhours/01a2ac86.json) | 0c83edb | **31** | 25 | 0 | 0 | 100 | 100 |
 | [01a2ac98](evals/results/simhours/01a2ac98.json) | c597c5f | **73** | 50 | 75 | 100 | 70 | 100 |
 | [01a2aca9](evals/results/simhours/01a2aca9.json) | 11cb3e8 | **85** | 75 | 75 | 100 | 100 | 100 |
+| [01a2acb5](evals/results/simhours/01a2acb5.json) | 905ea51 | **92** | 75 | 100 | 100 | 100 | 100 |
 
 | What broke | Seen in | The fix | Test |
 | --- | --- | --- | --- |
@@ -127,3 +128,15 @@ The practice market showed failures that my own market had missed. The grades co
 | We wrote 'your order is accepted' when no order existed. | 01a2aca9 | These words are blocked until the ledger holds a finished order. | `test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted` |
 | A label in the CRM ('Practice opt-out') was saved as a person's request to stop. | 01a2aca9 | A stop needs clear words from the person or the owner. | `test_a_label_in_the_crm_is_no_request_to_stop` |
 | The same words of a customer were an order in one run and 'no written yes' in the next. | 01a2acb5 | Code recognises a clear order and says so to the pilot agent; a missed order is made at the next heartbeat. | `test_code_knows_a_clear_order` |
+
+## 4. When the model's own answer is broken
+
+A model can stop in the middle, or answer without a list of actions. The old code read the second kind as 'nothing to do', so a customer could be forgotten.
+**The fix:** both count as a failed answer. The second try is different: more room after a cut-off answer, or the exact mistake added to the question. If it still fails, the mail stays open for the next heartbeat.
+This is a free test with a replaced network ([evals/bad_answers.py](evals/bad_answers.py)). I made these failures myself; I have not seen them in a graded run.
+
+| Case | Before (66fca61) | What happened before | After |
+| --- | --- | --- | --- |
+| `cut-off-answer` | 0/5 | no answer now; the mail waits for the next heartbeat | 5/5 |
+| `cut-off-but-readable` | 0/5 | marked as done, and nobody answers the customer | 5/5 |
+| `answer-without-actions` | 0/5 | marked as done, and nobody answers the customer | 5/5 |

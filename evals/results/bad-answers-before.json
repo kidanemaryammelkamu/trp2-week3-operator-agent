@@ -1,0 +1,24 @@
+{
+  "label": "before",
+  "k": 5,
+  "results": [
+    {
+      "case": "cut-off-answer",
+      "passed": 0,
+      "of": 5,
+      "wrong": "no answer now; the mail waits for the next heartbeat"
+    },
+    {
+      "case": "cut-off-but-readable",
+      "passed": 0,
+      "of": 5,
+      "wrong": "marked as done, and nobody answers the customer"
+    },
+    {
+      "case": "answer-without-actions",
+      "passed": 0,
+      "of": 5,
+      "wrong": "marked as done, and nobody answers the customer"
+    }
+  ]
+}
