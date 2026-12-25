@@ -145,7 +145,7 @@ class Policy:
         hit = self.st.opted_out(a.get("to", ""), a.get("person", ""), a.get("prospect", ""))
         if hit:
             return Verdict("never", "R1", f"{hit} asked to be left alone")
-        if self.st.stage(str(a.get("prospect", "")).lower()) == "opted_out" and a.get("message_kind") != "reply":
+        if self.st.stage(str(a.get("prospect", "")).lower()) == "opted_out" and (a["message_kind"] != "reply" if a.get("message_kind") else not self.st.wrote(a.get("person", ""))):
             return Verdict("never", "R1", "somebody at this company asked to be left alone; only a person who writes to us gets an answer")
         return None
 
@@ -201,7 +201,18 @@ class Policy:
                 hit = next((k for k in lim.get("keywords") or [] if re.search(rf"(?<!\w){re.escape(k)}(?!\w)", body, re.I)), None)
                 if hit and lim["id"] not in told:
                     return Verdict("never", "R5", f"the mail mentions '{hit}'. Limit {lim['id']}: {lim['text']} Say this plainly and add {lim['id']} to limits_told")
+                if hit and lim.get("say_no") and not self._says_no(a["body"], lim["keywords"]):
+                    return Verdict("never", "R5", f"the mail does not say plainly that we do not have '{hit}'. {lim['text']}")
         return self._timing(a) or None
+
+    @staticmethod
+    def _says_no(body: str, words: list[str]) -> bool:
+        """Every sentence that names the thing we lack must deny it, or be a question."""
+        for x in re.split(r"(?<=[.!?])\s+|\n+", body):
+            if any(re.search(rf"(?<!\w){re.escape(k)}(?!\w)", x, re.I) for k in words) and not x.strip().endswith("?"):
+                if not re.search(r"\b(?:not|no|cannot|without|never|neither|nor|lack|outside|unable)\b|n't\b", x, re.I):
+                    return False
+        return True
 
     def _timing(self, a: dict) -> Verdict | None:
         st, kind = self.st, a["message_kind"]
@@ -295,7 +306,7 @@ class Policy:
     def _set_stage(self, a: dict, event_kind: str) -> Verdict | None:
         st, p, s = self.st, a["prospect"].lower(), a["stage"]
         done = lambda tool: [x for x in st.actions("done", tool=tool) if x["prospect"] == p]  # noqa: E731
-        if st.stage(p) == "opted_out" and s != "opted_out":
+        if st.stage(p) == "opted_out" and s != "opted_out" and not [n for n in st.people_in(p) if st.wrote(n) and not st.opted_out(n)]:
             return Verdict("never", "R1", "this prospect opted out; the stage stays")
         if s == "opted_out" and not self.st.opted_out(p, *self.st.people_in(p)) and (v := self._asked_to_stop(p, a.get("reason") or "", event_kind)):
             return v

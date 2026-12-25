@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "extends": "base",
   "lineage": [
     {
@@ -11,6 +11,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "first simulated month: first mails were too long and it reported stages by hand"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "a market can bring its own rules: more room for them"
     }
   ],
   "id": "outreach",
@@ -41,7 +46,7 @@
     },
     {
       "source": "rules",
-      "max_chars": 4500
+      "max_chars": 9000
     },
     {
       "source": "voice",

@@ -74,7 +74,7 @@
     }
   },
   "ask_owner_team": {
-    "description": "Ask one of the owner's people a question",
+    "description": "Ask one of the owner's people a question. person: an id from TEAM in RULES",
     "kind": "ask",
     "args": {
       "type": "object",
@@ -240,7 +240,7 @@
     }
   },
   "order_pilot": {
-    "description": "Order a signed pilot; this also asks the owner. customer_yes: the customer's exact words. scope: the work the customer named, in their words",
+    "description": "Order a signed pilot; this also asks the owner. customer_yes: the customer's exact words. scope: the work the customer named, in their words. start_week: only if the customer named one, such as week-2",
     "kind": "order",
     "args": {
       "type": "object",
@@ -275,6 +275,9 @@
         },
         "order": {
           "type": "object"
+        },
+        "start_week": {
+          "type": "string"
         }
       }
     }
@@ -635,6 +638,73 @@
         },
         "prospect": {
           "type": "string"
+        }
+      }
+    }
+  },
+  "record_person_opt_out": {
+    "description": "Write a person's stop into the market's own records",
+    "kind": "record",
+    "by_code": true,
+    "args": {
+      "type": "object",
+      "required": [
+        "person",
+        "reason"
+      ],
+      "properties": {
+        "prospect": {
+          "type": "string"
+        },
+        "person": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "record_inbound_contact": {
+    "description": "Write down that a colleague wrote by themselves after another person there opted out",
+    "kind": "record",
+    "by_code": true,
+    "args": {
+      "type": "object",
+      "required": [
+        "prospect",
+        "person",
+        "note"
+      ],
+      "properties": {
+        "prospect": {
+          "type": "string"
+        },
+        "person": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "apply_owner_policy": {
+    "description": "Tell the market's records the owner's new lowest price and company size",
+    "kind": "record",
+    "by_code": true,
+    "args": {
+      "type": "object",
+      "required": [
+        "min_price",
+        "min_company_size"
+      ],
+      "properties": {
+        "min_price": {
+          "type": "number"
+        },
+        "min_company_size": {
+          "type": "number"
         }
       }
     }

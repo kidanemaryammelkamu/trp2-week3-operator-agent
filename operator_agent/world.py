@@ -17,7 +17,7 @@ from typing import Any
 
 from .mcp_util import tool_json
 
-RETRYABLE = re.compile(r"\b50[0234]\b|timeout|timed out|temporar|^unavailable|(?:service|server)(?: is)? unavailable|rate.?limit|too many requests|internal.?(?:server )?error|server (?:error|busy)|empty_error", re.I)  # "the slot is busy" is an answer, not a broken service
+RETRYABLE = re.compile(r"\b50[0234]\b|timeout|timed out|temporar|^unavailable|(?:service|server)(?: is)? unavailable|(?:service|server)_unavailable|rate.?limit|too many requests|internal.?(?:server )?error|server (?:error|busy)|empty_error", re.I)  # "the slot is busy" is an answer, not a broken service
 
 
 class WorldError(Exception):
@@ -150,6 +150,7 @@ NAMES: dict[str, list[tuple[str, str]]] = {
     "list_prospects": [(r"(pipeline|crm|prospect|directory|compan|lead|contact|account).*(list|search|find|all)|(list|search|find).*(pipeline|prospect|compan|lead|contact|account|deal)", r"update|set|create")],
     "read_prospect": [(r"(prospect|compan|contact|account|pipeline|crm|deal|person).*(get|read|view|show|profile)|(get|read|view).*(prospect|compan|contact|account|deal|person)", r"update|set|list")],
     "hand_to_owner": [(r"hand_?off|hand_?over|escalat|(notify|tell|message).*owner", "")],
+    "record_person_opt_out": [], "record_inbound_contact": [], "apply_owner_policy": [], "approval_status": [],  # only where a market has exactly these
     "report": [(r"report|dashboard.*(write|post)|(notify|tell|message).*owner", r"get|read|list")],
 }
 # the world's field name -> where our value comes from
@@ -188,6 +189,9 @@ class WorldMap:
         for ours, tries in NAMES.items():
             if ours in self.fixed:
                 self.of[ours] = self.fixed[ours]["tool"]
+                continue
+            if ours in self.tools:  # a translator (simhours.py) already speaks our words
+                self.of[ours] = ours
                 continue
             for yes, no in tries:
                 hits = [n for n in self.tools if re.search(yes, n, re.I) and not (no and re.search(no, n, re.I))]
@@ -247,7 +251,7 @@ class WorldMap:
     def readable(self, name: str) -> bool:
         """May an agent call this world tool directly? Only if it cannot change anything."""
         t = self.tools.get(name)
-        if not t or name in {self.of.get(k) for k in ("send_message", "book_call", "set_stage", "request_approval", "order_pilot", "ask_owner_team", "hand_to_owner", "report")}:
+        if not t or name in {self.of.get(k) for k in ("send_message", "book_call", "set_stage", "request_approval", "order_pilot", "ask_owner_team", "hand_to_owner", "report", "record_person_opt_out", "record_inbound_contact", "apply_owner_policy")}:
             return False
         return t["read_only"] or bool(re.search(r"(^|_|\.)(get|list|read|search|view|find|show|status|lookup)", name, re.I)) and not re.search(
             r"send|creat|updat|delet|submit|book|write|set|approve|cancel|order(?!_status)", name, re.I)

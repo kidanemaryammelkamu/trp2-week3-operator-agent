@@ -203,6 +203,13 @@ class RunState:
         self.mem.put("prospect", key, "opt_out", f"asked to be left alone ({scope}): {words[:300]}", source, self.now,
                      {"scope": scope})
 
+    def stop_words(self, who: str) -> str:
+        n = self.mem.get("prospect", self.who(who), "opt_out")
+        return (n or {}).get("text") or "asked to be left alone"
+
+    def wrote(self, person: str) -> bool:
+        return bool(person) and any(m["dir"] == "in" for m in self.thread(person))
+
     def opted_out(self, *names: str) -> str:
         """The name that must not be contacted, or ''. Checks the person, the company, the mail domain."""
         for n in names:

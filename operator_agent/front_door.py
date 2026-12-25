@@ -152,6 +152,10 @@ class FrontDoor:
                 out = {"status": "ignored", "summary": "the owner pressed stop; nothing done"}
             else:
                 self._attach(s)
+                self.ex.learn(s)
+                if ev["event_id"] == "start" and (b := s.st.fact("brief")):
+                    ev = {**ev, "payload": {**ev["payload"], "owner_pages": b["pages"], "already_done_by_code": "offer, prices, evidence, limits and rules of these pages are saved, and the owner's people were asked. Save only what is missing or wrong."}}
+                self.ex.look(s)
                 self._held(run, ("held", "later") if ev["kind"] == "tick" else ("held",))
                 out = {"status": "handled", "summary": self.ex.handle(run, ev)[:1900]}
         except Exception as e:  # one bad event must not stop the agent
@@ -174,7 +178,7 @@ class FrontDoor:
                 self.store.run("UPDATE queue SET state='done' WHERE run=? AND event_id=?", (run, r["event_id"]))
 
     def _attach(self, s: Any) -> None:
-        with s.lock("attach"):
+        with s.lock("attach"):  # the second event waits here until the first one has opened the market
             if s.world is None:
                 s.attach(self.open_world(self.store.get("session", s.run)["world"]), self.store.get("maps", "fixed"))
 

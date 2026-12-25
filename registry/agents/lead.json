@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "extends": "base",
   "lineage": [
     {
@@ -21,6 +21,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "first simulated month: six questions in one message got half an answer"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "first practice market week: the brief was a set of pages, so code reads them and the owner's people are asked at the start"
     }
   ],
   "id": "lead",
@@ -48,7 +53,8 @@
     "list_prospects": "act",
     "forecast": "act",
     "report": "act",
-    "read_world": "act"
+    "read_world": "act",
+    "apply_owner_policy": "act"
   },
   "context": [
     {
@@ -65,7 +71,7 @@
     },
     {
       "source": "rules",
-      "max_chars": 4500
+      "max_chars": 9000
     },
     {
       "source": "pipeline",

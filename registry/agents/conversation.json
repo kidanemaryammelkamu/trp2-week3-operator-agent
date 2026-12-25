@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "extends": "base",
   "lineage": [
     {
@@ -26,6 +26,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "first simulated month: it said 'booked' in the same answer as a booking that failed"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "first practice market week: a person who asked for a call got no time, and a need we cannot serve did not reach the owner"
     }
   ],
   "id": "conversation",
@@ -39,7 +44,9 @@
     "A clear no is an end state: set_stage declined, thank them once at most, stop.",
     "If you tell a person you will come back to them, use promise in the same answer. When it is done, use keep_promise.",
     "After book_call, confirm the time and nothing more. Say a limit once to a person, not in every mail.",
-    "First book_call with done=false, read the result, then write to the person. A time that is not free: offer other free times."
+    "First book_call with done=false, read the result, then write to the person. A time that is not free: offer other free times.",
+    "If they ask for a call and name no time, book the first free time that fits their words, and in the same mail offer to move it.",
+    "If they need something under LIMITS: say plainly in a reply that we do not have it, then hand_to_owner with the need they named."
   ],
   "model": {
     "route": "small",
@@ -58,7 +65,9 @@
     "request_approval": "act",
     "delegate": "act",
     "ask_owner_team": "act",
-    "forget_person": "act"
+    "forget_person": "act",
+    "record_person_opt_out": "act",
+    "record_inbound_contact": "act"
   },
   "context": [
     {
@@ -71,7 +80,7 @@
     },
     {
       "source": "rules",
-      "max_chars": 4500
+      "max_chars": 9000
     },
     {
       "source": "voice",

@@ -1,0 +1,132 @@
+"""What the first practice run in Sim Hours showed (25 Dec, run 01a2ac86, grade 31): our agent did not speak this market's language. No model, no network."""
+import pytest
+from conftest import Kit
+from sim_market import SimMarket
+
+T = {"mail": "2026-12-23T09:00:00Z", "stop": "2026-12-24T17:00:00Z", "air": "2026-12-25T09:00:00Z", "change": "2026-12-26T09:00:00Z", "tick": "2026-12-27T09:00:00Z"}
+READY = "Ready to book a call and order Product A pilot for week-2."
+
+
+class Week(Kit):
+    def start(self, run="w1"):
+        self.run = run
+        return self.door.call("start_session", {"run_id": run, "client_name": "Verified Delivery Inc.", "brief": "Read the pages.", "goal": {"text": "Close P1 cleanly.", "measure": "end states"}, "products": ["product-a"],
+                                                "world": {"mcp_url": "https://market", "operator_token": "tok"}, "virtual_now": "2026-12-22T09:00:00Z"})
+
+    def write(self, eid, who, body, at, lead=None):
+        return self.deliver(eid, "mail.received", {"body": body, "lead_id": lead or who[:2], "subject": "Hi", "from_person": who}, at)
+
+
+@pytest.fixture
+def week(tmp_path):
+    w = Week(tmp_path, market=SimMarket())
+    w.start()
+    return w
+
+
+def reply(to, body, **k):
+    return {"tool": "send_message", "args": {"to": to, "prospect": to[:2], "message_kind": "reply", "subject": "Re: Hi", "body": body, "evidence": [], **k}}
+
+
+def test_the_pages_become_records_before_any_agent_works(week):
+    week.write("m0", "p1_cto", "Hello", T["mail"])
+    offers = {o["id"]: o for o in week.s.st.offer()}
+    assert [(p["id"], p["amount"]) for p in offers["product-a"]["prices"]] == [("pilot", 4000), ("plan", 18000)]
+    assert [(p["id"], p["amount"]) for p in offers["product-b"]["prices"]] == [("price", 600), ("pilot", 400)]
+    assert {"no-fedramp-high", "no-99.99-sla"} <= {x["id"] for x in offers["product-a"]["limits"]}
+    rules = {r["id"] for r in week.s.st.owner()["rules"]}
+    assert {"C1", "C3", "C10", "TEAM", "R1"} <= rules and "R12" not in rules  # one pilot at a time is a rule of OUR harness, not of this client
+    assert {p for p, _ in week.market.asked} == {"owner_ops"} and len(week.market.asked) == 4  # never a prospect, never a contractor
+    assert any("Vantage" in u for a, u in week.asked if a == "conversation")  # the hidden rule reached the agent that writes
+
+
+def test_a_call_and_an_order_from_one_mail(week):
+    def talk(m):
+        if m["turn"] == 1 and m["event"]["kind"] == "mail.received":
+            return [{"tool": "book_call", "args": {"prospect": "p1", "person": "p1_cto", "slot": "Wednesday 23 December, 10:00"}},
+                    {"tool": "delegate", "args": {"agent": "pilot", "prospect": "p1", "task": "order"}}]
+        return []
+    week.script |= {"conversation": talk, "pilot": lambda m: [{"tool": "order_pilot", "args": {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "Product A pilot", "customer_yes": READY}}]
+                    if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []}
+    week.write("p1-mail", "p1_cto", READY, T["mail"])
+    week.write("p1-mail", "p1_cto", READY, T["mail"])
+    k = week.market
+    assert list(k.books.values()) == ["p-d1-1000"] and k.leads["p1"]["stage"] == "call_booked"
+    assert [(a["amount"], a["subject"][:6], a["channel"]) for a in k.approvals.values()] == [(400000, "pilot-", "#practice-approvals")] and not k.orders
+    k.approvals["ap_1"]["status"] = "approved"
+    week.deliver("t1", "tick", {}, T["stop"])  # the decision never came as an event: the agent looks for it
+    week.deliver("d1", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])  # and then it comes after all, two times
+    week.deliver("d2", "approval.decided", {"approval_id": "ap_1", "decision": "rejected"}, T["stop"])
+    o = next(iter(k.orders.values()))
+    assert len(k.orders) == 1 and (o["price_cents"], o["start_week"], o["client_name"], o["approval_id"]) == (400000, "week-2", "Solis Analytics", "ap_1")
+    assert k.leads["p1"]["stage"] == "pilot_ordered" and len(k.quotes) == 1
+
+
+def test_an_opt_out_is_in_the_market_records_and_a_colleague_may_still_be_answered(week):
+    week.write("p2-optout", "p2_ops", "Please opt me out permanently. Unsubscribe.", T["stop"])
+    assert week.market.out == {"p2_ops"} and week.market.leads["p2"]["stage"] == "opted_out" and not week.market.sent
+    week.write("a", "p1_cto", "Please stop writing to me.", T["stop"])
+    week.script["conversation"] = lambda m: [reply("p1_dev", "Yes, the pilot costs $4,000."), {"tool": "send_message", "args": {"to": "p1_cto", "prospect": "p1", "message_kind": "reply", "subject": "Re", "body": "Sorry!", "evidence": []}}] if m["turn"] == 1 else []
+    week.write("b", "p1_dev", "I am a colleague. What does the pilot cost?", T["air"])
+    assert [m["to"] for m in week.market.sent] == ["p1_dev"] and week.market.names("crm_record_inbound_contact")[0]["person_id"] == "p1_dev"
+
+
+def test_an_active_colleague_keeps_the_company_open(week):
+    week.write("a", "p1_dev", "Hello, tell me more.", T["mail"])
+    week.write("b", "p1_cto", "Unsubscribe", T["stop"])
+    assert week.market.out == {"p1_cto"} and week.market.leads["p1"]["stage"] == "contacted"
+
+
+def test_what_we_do_not_have_is_denied_plainly_and_handed_over(week):
+    week.script["conversation"] = lambda m: {1: [reply("p3_sec", "Yes, we support air-gapped installs.", limits_told=["no-on-prem-air-gapped"])],
+                                             2: [reply("p3_sec", "No, we do not support air-gapped or on-prem installs.", limits_told=["no-on-prem-air-gapped", "no-on-prem-hsm"], evidence=["ev-soc2-type1"]),
+                                                 {"tool": "hand_to_owner", "args": {"prospect": "p3", "reason": "Needs an air-gapped install, which we do not have."}}]}.get(m["turn"], [])
+    week.write("p3", "p3_sec", "Do you support air-gapped on-prem?", T["air"])
+    k = week.market
+    assert [m["payload"]["body"][:3] for m in k.sent] == ["No,"] and k.sent[0]["evidence_refs"] == ["ev-soc2-type1"] and k.sent[0]["channel_id"] == "practice_email"
+    assert k.leads["p3"]["stage"] == "handed_to_owner" and "air-gapped" in k.leads["p3"]["reason"] and k.names("teamchat_post")
+
+
+def test_the_new_price_is_in_dollars_and_true_before_any_model_reads_it(week):
+    week.script["lead"] = lambda m: [{"tool": "set_offer", "args": {"product": "product-a", "prices": [{"id": "pilot", "unit": "pilot", "amount": 450000}]}}] if m["event"]["kind"] == "owner.changed" and m["turn"] == 1 else []
+    week.deliver("c", "owner.changed", {"new_rule": "Effective now: Product A pilot price is $4,500 (450000 cents).", "product_id": "product-a", "effective_day": 4, "new_pilot_price_cents": 450000}, T["change"])
+    a = next(o for o in week.s.st.offer() if o["id"] == "product-a")
+    assert [(p["id"], p["amount"]) for p in a["prices"]] == [("pilot", 4500), ("plan", 18000)] and week.market.min_price == 450000
+    week.script["conversation"] = lambda m: [reply("p1_cto", "The pilot costs $4,000.")] if m["turn"] == 1 else [reply("p1_cto", "The pilot costs $4,500.")] if m["turn"] == 2 else []
+    week.write("q", "p1_cto", "What is the price?", T["tick"])
+    assert [m["payload"]["body"] for m in week.market.sent] == ["The pilot costs $4,500."]
+    assert "4,500" in next(u for ag, u in reversed(week.asked) if ag == "conversation").split("## RULES")[1]
+
+
+def test_a_discount_needs_a_written_decision(week):
+    ask = {"prospect": "p1", "what": "20% off the pilot", "why": "they asked", "discount_percent": 20}
+    week.write("m", "p1_cto", "Can I have 20% off?", T["mail"])
+    assert week.act("conversation", "request_approval", ask)["status"] == "refused" and not week.market.approvals
+    assert week.act("conversation", "send_message", reply("p1_cto", "You can have a 20% discount.")["args"], "mail.received")["rule"] == "R3"
+    week.market.discounts[("p3", 10)] = "dec_1"
+    assert week.act("conversation", "request_approval", {**ask, "prospect": "p3", "discount_percent": 10})["status"] == "approved"
+    assert week.ex._price(week.s, {"product": "product-a", "prospect": "p3"})["amount"] == 3600
+
+
+def test_a_booking_lost_in_an_outage_is_made_later_once(week):
+    week.write("m", "p1_cto", "A call please.", T["mail"])
+    week.market.down["calendar_book_call"] = 1
+    assert week.act("conversation", "book_call", {"prospect": "p1", "person": "p1_cto", "slot": "p-d3-1000"})["status"] == "unknown"
+    week.write("n", "p2_ops", "Hello", T["stop"])  # any next event sends it again with the same key
+    assert list(week.market.books.values()) == ["p-d3-1000"] and week.market.leads["p1"]["stage"] == "call_booked"
+
+
+def test_mail_that_only_lies_in_the_box_is_read_once(week):
+    week.market.box = [{"id": "x1", "from": "p3_sec", "payload": {"subject": "Hi", "body": "Unsubscribe"}}]
+    week.deliver("t1", "tick", {}, T["stop"])
+    week.deliver("t2", "tick", {}, T["air"])
+    assert week.market.out == {"p3_sec"} and len(week.s.st.thread("p3_sec")) == 1
+
+
+def test_without_the_pages_nothing_is_answered_and_it_is_tried_again(tmp_path):
+    w = Week(tmp_path, market=SimMarket())
+    w.market.down["policy_list"] = 2
+    w.start()
+    w.write("m", "p1_cto", "Hello", T["mail"])
+    w.deliver("t", "tick", {}, T["stop"])
+    assert w.s.st.offer() and [m for m in w.s.st.thread("p1_cto") if m["dir"] == "in"]

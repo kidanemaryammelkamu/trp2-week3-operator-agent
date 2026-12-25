@@ -25,6 +25,7 @@ from .memory import SCOPES
 from .model import Model, ModelDown
 from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, own_ids
 from .registry import Registry
+from .simhours import SimHours, dollars, read_pages
 from .state import RunState, clean_address, when, working_days
 from .store import STATE_DIR, Store
 from .trace import Trace
@@ -35,6 +36,11 @@ FORMAT = ('Answer with ONE JSON object: {"why": "one short sentence", "actions":
           "done=false only if you must see the results before you continue. An empty actions list with done=true means nothing is needed.")
 MAX_ACTIONS = 12
 PRICE_WORDS = re.compile(r"pric|cost|pilot|review|offer|charge|discount|per change", re.I)
+QUESTIONS = [  # code asks these at the start of a run, so a hidden rule does not depend on what a model thinks of
+    "Which rules or facts are not in the written brief but matter for this sale? For example companies, people or topics that need special treatment.",
+    "Before we quote a discount: who approves it, what is the highest one, and on what condition?",
+    "Before we agree on a pilot start date: what must be true, and which weeks or days are not possible?",
+    "Which days and times are possible for calls, and which requests must always come to you first?"]
 MAX_AGAIN = 5  # resends of one action with the same key; after that the owner checks it
 WE_WILL = re.compile(r"[^.!?\n]*\b(?:(?:come|get|be) back (?:to|with) you|let you know|(?:i|we)(?:'ll| will) (?:\w+ ){0,2}(?:check|confirm|send|ask))\b[^.!?\n]*", re.I)
 LOCAL_OK = ("hand_to_owner", "report", "set_stage")  # without a place in this world, these stay in our own records
@@ -82,6 +88,9 @@ class Session:
 
     def attach(self, world: Any, fixed: dict | None = None) -> None:
         tools = world.tools()
+        if SimHours.fits(names := {t["name"] for t in tools}):
+            world = SimHours(world, names)
+            tools = world.tools()
         self.world, self.map = world, WorldMap(tools, fixed)
         self.trace.step("world.tools", tools=tools, map=self.map.of)
 
@@ -104,6 +113,8 @@ class Executor:
     def handle(self, run: str, ev: dict) -> str:
         """One event, from arrival to finished. Safe to run again after a crash."""
         s = self.session(run)
+        if ev["kind"] == "owner.changed":
+            ev = {**ev, "payload": dollars(ev.get("payload") or {})}
         s.st.move_clock(ev.get("virtual_now"))
         s.trace.step("event", event=ev["event_id"], kind=ev["kind"], at=ev.get("virtual_now"), payload=ev.get("payload"))
         if s.policy.stopped():
@@ -124,10 +135,64 @@ class Executor:
         with s.lock("round"):
             return self.run_agent(s, "lead", ev)
 
+    def learn(self, s: Session) -> None:
+        """Where the owner's brief is a set of pages: read them by code before any agent works, then ask the owner's people. Once per run."""
+        with s.lock("learn"):  # mail that arrives meanwhile waits: an answer without the owner's rules is worse than a late one
+            self._learn(s)
+
+    def _learn(self, s: Session) -> None:
+        if not hasattr(s.world, "brief") or s.st.fact("brief"):
+            return
+        b = s.world.brief()  # if this fails, the event is kept and tried again: no work without the owner's rules
+        self._save_brief(s, b)
+        if not s.st.fact("deadline"):
+            s.st.set_fact("deadline", b["ends"])
+        ev = {"event_id": "start", "kind": "session.started", "payload": {}}
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(lambda x: self.act(s, "lead", "ask_owner_team", {"person": x[0]["person_id"], "question": x[1]}, ev), [(p, q) for p in b["team"] for q in QUESTIONS]))
+        s.st.set_fact("brief", {"pages": b["pages"], "team": b["team"]})
+
+    def _save_brief(self, s: Session, b: dict) -> None:
+        st, found = s.st, read_pages(b["pages"])
+        for text in b["pages"].values():
+            st.add_owner_text(text)
+        o = json.loads(json.dumps(st.owner()))
+        team = [{"id": "TEAM", "text": "Ask the owner's people with ask_owner_team: " + "; ".join(f"person={p['person_id']} ({p['name']}, {p['title']})" for p in b["team"]) + ". Hidden rules, discounts, start dates and call times were already asked; the answers are below."}] if b["team"] else []
+        keep = [r for r in o["rules"] if not str(r.get("scope", "")).startswith("product:") and r["id"] not in {x["id"] for x in found["rules"]} and r["id"] != "TEAM"]
+        o["rules"] = keep + [{"scope": "business", "owner": o["name"], "enforced_by": "instructions", "since": st.now, **r} for r in found["rules"] + team]
+        g = o.get("goal") or {}
+        o["goal"] = {"text": g.get("text") or found["goal"], "measure": g.get("measure") or found["measure"]}
+        st.mem.put("business", "owner", "entry", "the owner's entry for this run", "the owner's pages", st.now, o)
+        for i, p in enumerate(found["products"]):  # evidence and limits have one home: the first product
+            was = (st.mem.get("business", "offer", p["id"]) or {}).get("value") or {}
+            st.mem.put("business", "offer", p["id"], f"offer {p['id']}", "the owner's pages", st.now, {**was, **p, **({"evidence": found["evidence"], "limits": found["limits"], "for_whom": "The owner chose the companies in this market. Set fit, unless their record names a need that LIMITS excludes."} if i == 0 else {})})
+        s.trace.step("brief.read", products=[p["id"] for p in found["products"]], rules=len(found["rules"]), evidence=len(found["evidence"]), limits=len(found["limits"]), people=[p["person_id"] for p in b["team"]])
+
+    def _apply_change(self, s: Session, ev: dict) -> None:
+        """What the owner's change says in plain fields is saved by code at once; the lead agent reads the rest."""
+        st, p = s.st, ev.get("payload") or {}
+        product, price = p.get("product_id"), next((v for k, v in p.items() if re.search(r"price\w*_usd$|^new_price$|^price$", k) and isinstance(v, (int, float))), None)
+        offer = next((o for o in st.offer() if o["id"] == product), None) or (st.offer()[0] if price is not None and not product and len(st.offer()) == 1 else None)
+        if price is not None and offer:
+            name = next((x for k in p for x in offer["prices"] if "price" in k and x["id"] in k), None) or next((x for x in offer["prices"] if x["id"] == "pilot"), offer["prices"][0])
+            self.act(s, "lead", "set_offer", {"product": offer["id"], "prices": [{**{k: name.get(k) for k in ("id", "unit", "currency") if name.get(k)}, "amount": price}]}, ev)
+        text = str(pick(p, "new_rule", "rule", "text", "message", "change", "note") or "")
+        if text and hasattr(s.world, "brief"):
+            self.act(s, "lead", "set_rule", {"rule_id": "CHANGE-" + tag(ev["event_id"]), "text": f"Owner's change, true from {st.now[:10]}: {text}"}, ev)
+        if s.map and "apply_owner_policy" in s.map.of and st.offer():
+            size = next((v for k, v in p.items() if "size" in k and isinstance(v, (int, float))), None)
+            if size is None and (m := re.search(r"(\d+)\s*(?:\+|or more|or fewer)?\s*(?:people|employees|engineers|seats)", text)):
+                size = int(m[1])
+            st.set_fact("min_company_size", size if size is not None else st.fact("min_company_size", 0))
+            now = self._price(s, {"product": product if offer else self._main(s), "prospect": ""})["amount"]
+            self.act(s, "lead", "apply_owner_policy", {"min_price": now, "min_company_size": st.fact("min_company_size", 0)}, ev)
+
     def _on_owner_changed(self, s: Session, ev: dict) -> str:
         s.st.add_owner_text(j(ev.get("payload") or {}))
         s.st.set_fact("offer_change_pending", ev["event_id"])  # no price leaves until the new one is saved
         text, before = str(pick(ev.get("payload") or {}, "text", "message", "change", "note") or j(ev.get("payload") or {})), j(s.st.offer())
+        if not ev["event_id"].endswith(":again"):
+            self._apply_change(s, ev)
         out = self.run_agent(s, "lead", ev)
         lost = PRICE_WORDS.search(text) and [x for x in money_in(text) if x not in {p.get("amount") for o in s.st.offer() for p in o.get("prices", [])}] and j(s.st.offer()) == before
         if lost and not ev["event_id"].endswith(":again"):  # the owner named a new price and nothing was saved: the old one must not be used
@@ -149,7 +214,7 @@ class Executor:
         if isinstance(frm, dict):
             frm = pick(frm, "email", "address", "id", "person_id", "name")
         pid = pick(p, "person_id", "from_person_id", "contact_id", "person", "from_id")
-        co = pick(p, "prospect_id", "company_id", "account_id", "prospect", "company", "account")
+        co = pick(p, "prospect_id", "lead_id", "company_id", "account_id", "prospect", "company", "account")
         body = str(pick(p, "body", "text", "message", "content", "body_text", "html") or "")
         mid = str(pick(p, "message_id", "mail_id", "id") or tag(frm, body))
         names = [clean_address(x) for x in (frm, pid) if x and not isinstance(x, dict)]
@@ -193,15 +258,47 @@ class Executor:
             return "this mail was already handled"
         with s.lock(i["prospect"]):
             if i["stop"] or s.st.opted_out(i["person"]):
-                self.act(s, "conversation", "set_stage", {"prospect": i["prospect"], "stage": "opted_out", "reason": f"{i['person']} asked to be left alone"}, ev)
+                self._tell_stop(s, "conversation", i["person"], i["prospect"], s.st.stop_words(i["person"]), ev)
                 return f"{i['person']} asked to be left alone; saved, nothing sent"
-            if s.st.stage(i["prospect"]) in ("new", "fit", "contacted", "silent"):
+            if s.st.stage(i["prospect"]) == "opted_out" and s.map and "record_inbound_contact" in s.map.of:  # a colleague wrote by themselves: only this person gets an answer
+                self.act(s, "conversation", "record_inbound_contact", {"prospect": i["prospect"], "person": i["person"], "note": f"{i['person']} wrote to us by themselves (event {ev['event_id']}); another person here opted out"}, ev)
+            if s.st.stage(i["prospect"]) in ("new", "fit", "contacted", "silent", "opted_out"):
                 self.act(s, "conversation", "set_stage", {"prospect": i["prospect"], "stage": "in_conversation", "reason": f"{i['person']} replied"}, ev)
             return self.run_agent(s, "conversation", ev, prospect=i["prospect"], person=i["person"])
 
+    def _tell_stop(self, s: Session, agent: str, who: str, prospect: str, words: str, ev: dict) -> None:
+        """The market's own records must know the stop too. The company is closed only if nobody else there is talking to us."""
+        if s.map and "record_person_opt_out" in s.map.of:
+            self.act(s, "conversation", "record_person_opt_out", {"prospect": prospect, "person": who, "reason": f"They wrote: {words}"[:500]}, ev)
+        if not [n for n in s.st.people_in(prospect) if not s.st.opted_out(n) and any(m["dir"] == "in" for m in s.st.thread(n))]:
+            self.act(s, agent, "set_stage", {"prospect": prospect, "stage": "opted_out", "reason": f"{who} asked to be left alone"}, ev)
+
+    def look(self, s: Session) -> None:
+        """Before each event, free: ask how open approvals stand, and send again what a broken service lost."""
+        for a in s.st.actions("unknown"):
+            with s.lock("key:" + a["key"]):
+                if self.store.rows("SELECT state FROM actions WHERE key=?", (a["key"],))[0]["state"] == "unknown":
+                    self._again(s, a)
+        if not s.map or "approval_status" not in s.map.of:
+            return
+        for aid in dict.fromkeys(a["approval_id"] for a in s.st.actions("waiting") if a["approval_id"]):
+            try:
+                r = s.world.call("approval_status", {"approval_id": aid}, budget_s=5)
+            except WorldError:
+                continue
+            word = str(r.get("status") or r.get("decision") or "")
+            if re.match(r"approv|reject|refus|den|declin", word, re.I):
+                self.handle(s.run, {"event_id": f"poll:{aid}", "kind": "approval.decided", "payload": {"approval_id": aid, "decision": word, "note": str(r.get("note") or r.get("comment") or "")}})
+
     def _on_approval_decided(self, s: Session, ev: dict) -> str:
+        with s.lock("approval"):  # the same decision can come two times, also at the same moment
+            return self._decide(s, ev)
+
+    def _decide(self, s: Session, ev: dict) -> str:
         p = ev.get("payload") or {}
         aid = str(pick(p, "approval_id", "request_id", "id") or "")
+        if aid and [a for a in s.st.actions("done", "refused", "sending", "unknown", "failed") if a["approval_id"] == aid] and not [a for a in s.st.actions("waiting", "cancelled") if a["approval_id"] == aid]:
+            return "this decision was already used; nothing is done twice"
         word = str(pick(p, "decision", "status", "outcome", "result", "approved") if pick(p, "decision", "status", "outcome", "result", "approved") is not None else p.get("approved"))
         yes = bool(re.match(r"(true|yes|approve|accept|grant|ok)", word, re.I))
         waiting = s.st.actions("waiting")
@@ -265,6 +362,7 @@ class Executor:
         if (late := s.st.fact("change_event")) and s.st.fact("offer_change_pending"):
             s.st.set_fact("change_event", None)
             self._on_owner_changed(s, {**late, "event_id": late["event_id"] + ":again"})
+        self._read_inbox(s, ev)
         self._scan(s)
         self._close_silent(s, ev)
         due = self.due(s)
@@ -282,6 +380,20 @@ class Executor:
             with ThreadPoolExecutor(4) as pool:
                 out += " | " + " | ".join(pool.map(lambda m: self._job(s, {"agent": m[3], "prospect": m[1], "task": m[2]}, ev, "", 0), left))
         return out[:1800]
+
+    def _read_inbox(self, s: Session, ev: dict) -> None:
+        """Mail that lies in the box but never came as an event."""
+        if not hasattr(s.world, "inbox"):
+            return
+        try:
+            box = s.world.inbox()
+        except WorldError as e:
+            s.trace.step("inbox.failed", reason=str(e)[:200])
+            return
+        for m in box:
+            who = s.st.who(m["from_person"])
+            if not any(x["dir"] == "in" and " ".join((x["body"] or "").split()) == " ".join(m["body"].split()) for x in s.st.thread(who)):
+                self.handle(s.run, {"event_id": f"inbox:{m['id'] or tag(who, m['body'])}", "kind": "mail.received", "virtual_now": s.st.now, "payload": m})
 
     def _scan(self, s: Session) -> None:
         """Free look at the market's prospect list (no model): nobody is forgotten because an agent did not pick them on day one."""
@@ -436,8 +548,8 @@ class Executor:
         lines = [re.sub(r"\{(\w+)\}", lambda m: str(fill.get(m.group(1), m.group(0))), x) for x in rec["instructions"]]
         tools = []
         for t, tier in rec["tools"].items():
-            if s.map and t in NAMES and t not in s.map.of and t not in LOCAL_OK:
-                continue  # this market has no such service
+            if (s.map and t in NAMES and t not in s.map.of and t not in LOCAL_OK) or self.reg.tools[t].get("by_code"):
+                continue  # this market has no such service, or only code uses it
             spec = self.reg.tools[t]
             a = spec["args"]
             fields = {k: ("one of " + "|".join(v["enum"]) if "enum" in v else v.get("type", "any")) + ("" if k in a["required"] else "?") for k, v in a["properties"].items()}
@@ -515,7 +627,7 @@ class Executor:
             state = {"never": "blocked", "wait": "waiting"}.get(v.tier, "sending")
             person = s.st.who(args.get("to") or args.get("person") or "")
             self.store.run("INSERT INTO actions (key,seq,run,agent,tool,args,prospect,person,tier,rule,state,reason,event,at) VALUES (?,(SELECT COALESCE(MAX(seq),0)+1 FROM actions),?,?,?,?,?,?,?,?,?,?,?,?) "
-                           "ON CONFLICT(key) DO UPDATE SET agent=excluded.agent,args=excluded.args,tier=excluded.tier,rule=excluded.rule,state=excluded.state,reason=excluded.reason,event=excluded.event,at=excluded.at,approval_id=NULL",
+                           "ON CONFLICT(key) DO UPDATE SET agent=excluded.agent,args=excluded.args,tier=excluded.tier,rule=excluded.rule,state=excluded.state,reason=excluded.reason,event=excluded.event,at=excluded.at" + ("" if approved else ",approval_id=NULL"),
                            (key, s.run, agent, tool, json.dumps(args, ensure_ascii=False), args.get("prospect", ""), person, v.tier, v.rule, state, v.reason, ev["event_id"], s.st.now))
             s.trace.step("action", agent=agent, tool=tool, key=key, args=args, tier=v.tier, rule=v.rule, state=state, reason=v.reason, event=ev["event_id"])
             if v.tier == "never":
@@ -568,8 +680,11 @@ class Executor:
         elif tool == "request_approval":
             extra = {"approval_kind": "discount" if args.get("discount_percent") else "other",
                      "reason": f"{args['prospect']}: {args['what']}. Why: {args['why']}. If you say no: {args.get('consequence_if_no') or 'we keep the approved offer'}"}
+            extra |= {"product": next((o["id"] for o in s.st.offer() if o["id"] in j(args) or o["name"] in j(args)), self._main(s))}
         elif tool == "order_pilot":  # the order fields of Factory contract v1; the id comes from the action's key, so a repeat is the same order
-            extra = {"order_id": "pilot-" + tag(key), "approval_kind": "new_product", "client_name": args["prospect"], "request_text": args["scope"], "virtual_now": s.st.now, "run_id": s.run}
+            extra = {"order_id": "pilot-" + tag(key), "approval_kind": "new_product", "client_name": args["prospect"], "request_text": args["scope"], "virtual_now": s.st.now, "run_id": s.run, **self._price(s, args)}
+            if row := next(iter(self.store.rows("SELECT approval_id FROM actions WHERE key=?", (key,))), None):
+                extra["approval_id"] = row["approval_id"] or None
         elif tool == "send_message":
             extra = {"reply_to": args.get("reply_to") or next((m.get("reply_to") or m["id"] for m in reversed(s.st.thread(args["to"])) if m["dir"] == "in"), None)}
         try:
@@ -584,7 +699,30 @@ class Executor:
         if tool == "order_pilot":
             res = {**res, "order_id": str(pick(res, "order_id") or extra["order_id"])}
         self._done(s, key, tool, args, res)
+        if tool == "request_approval" and (word := res.get("decided")):  # this market answers at once
+            if word == "yes":
+                s.st.mem.put("business", f"granted:{args['prospect']}", args["what"][:80], args["what"], f"approval {res.get('approval_id')}", s.st.now,
+                             {"discount_percent": args.get("discount_percent"), "amount": args.get("amount"), "approval_id": res.get("approval_id")})
+                self._ledger(key, state="done", reason="approved")
+                return {"status": "approved", "result": short(res, 600)}
+            self._ledger(key, state="refused", reason="there is no written approval for this")
+            return {"status": "refused", "reason": "there is no written approval for this discount. Keep the approved price, say so kindly, and offer a call with the owner"}
         return {"status": "done", "result": short(res, 1200)}
+
+    def _main(self, s: Session) -> str:
+        """The product the owner's evidence is about: the first one of the brief."""
+        return next((o["id"] for o in sorted(s.st.offer(), key=lambda o: not o.get("evidence"))), "")
+
+    def _price(self, s: Session, args: dict) -> dict:
+        """What an order costs now: the current price, less only what the owner approved in writing for this customer."""
+        offer = next((o for o in s.st.offer() if args.get("product") in (o["id"], o.get("name"))), None)
+        if not offer or not offer.get("prices"):
+            return {}
+        amount = next((x["amount"] for x in offer["prices"] if x["id"] == args.get("price_id", "pilot")), offer["prices"][0]["amount"])
+        g = next((n["value"] for n in s.st.mem.live("business", f"granted:{args['prospect']}") if (n["value"] or {}).get("discount_percent")), None)
+        week = re.search(r"\bweek[\s-]?(\d+)\b", f"{args.get('start_week') or ''} {args.get('customer_yes') or ''} {args.get('scope') or ''}", re.I)
+        return {"product": offer["id"], "amount": round(amount * (1 - g["discount_percent"] / 100), 2) if g else amount, **({"discount_percent": g["discount_percent"], "discount_approval": g.get("approval_id")} if g else {}),
+                "start_week": f"week-{week[1]}" if week else args.get("start_week")}
 
     def _done(self, s: Session, key: str, tool: str, args: dict, res: dict) -> None:
         """The world said yes: write it down, then update memory."""
@@ -640,6 +778,8 @@ class Executor:
         what = f"{tool} for {args.get('prospect')}: " + (f"to {args['to']}. Subject: {args['subject']}\n{args['body']}\nEvidence: {args['evidence']}" if tool == "send_message" else short({k: x for k, x in args.items()}, 1200))
         q = {**args, "prospect": args.get("prospect", ""), "what": what, "why": f"{v.rule}: {v.reason}", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: it does not happen, and the prospect stays as it is.",
              "approval_kind": {"send_message": "template", "order_pilot": "pilot_order"}.get(tool, tool), "body": what, "note": what}
+        if tool == "order_pilot":
+            q |= {**self._price(s, args), "order_id": "pilot-" + tag(key)}
         try:
             res = self._call(s, "request_approval", q, key + "#approval:" + tag(what))  # new words are a new question
             self._ledger(key, approval_id=str(pick(res, "approval_id", "request_id", "id") or ""))
@@ -738,7 +878,7 @@ class Executor:
         self._drop_after_stop(s, a["who"], a.get("prospect") or "", a["scope"])
         p = a.get("prospect") or s.st.company_of(a["who"])
         if p:
-            self.act(s, agent, "set_stage", {"prospect": p, "stage": "opted_out", "reason": f"{a['who']} asked to be left alone"}, ev)
+            self._tell_stop(s, agent, a["who"], p, a["words"], ev)
         return {"status": "done", "reason": "saved; nothing more can be sent to them"}
 
     def _do_forget_person(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:

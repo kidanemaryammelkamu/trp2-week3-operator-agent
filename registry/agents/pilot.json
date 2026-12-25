@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "extends": "base",
   "lineage": [
     {
@@ -11,6 +11,11 @@
       "date": "2026-12-24",
       "by": "owner",
       "why": "third real-model run: the customer was not told that the order was approved, and the order lost the work they named"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "first practice market week: start dates need the owner's people, and this agent did not see the rules"
     }
   ],
   "id": "pilot",
@@ -20,7 +25,8 @@
     "+",
     "Order only after a person who can sign said yes to the current price in their own mail: copy their exact words into customer_yes. The owner approves every order.",
     "Track the order with order_status and tell the customer only what the status shows.",
-    "scope holds the work the customer named. When the owner approves the order, tell the customer in a reply."
+    "scope holds the work the customer named. When the owner approves the order, tell the customer in a reply.",
+    "Before you order, check the start date the customer named against RULES; if the owner's people did not answer that yet, use ask_owner_team."
   ],
   "tools": {
     "order_pilot": "wait",
@@ -29,7 +35,8 @@
     "read_prospect": "act",
     "set_stage": "act",
     "promise": "act",
-    "keep_promise": "act"
+    "keep_promise": "act",
+    "ask_owner_team": "act"
   },
   "context": [
     {
@@ -43,6 +50,10 @@
     {
       "source": "offer",
       "max_chars": 3500
+    },
+    {
+      "source": "rules",
+      "max_chars": 9000
     },
     {
       "source": "prospect",
