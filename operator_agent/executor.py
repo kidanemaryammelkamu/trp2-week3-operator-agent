@@ -130,7 +130,18 @@ class Executor:
 
     def _on_session_started(self, s: Session, ev: dict) -> str:
         with s.lock("round"):
-            return self.run_agent(s, "lead", ev)
+            out = self.run_agent(s, "lead", ev)
+        return out + self._post(s, ev)
+
+    def _post(self, s: Session, ev: dict, news: str = "") -> str:
+        """The owner's page speaks to many people at once; one mail speaks to one. Code says when, the agent says what, the rules check it."""
+        if not s.map or "publish_post" not in s.map.of or s.policy.stopped():
+            return ""
+        done = [a for a in s.st.actions("sending", "unknown", "waiting", "done", tool="publish_post")]
+        if done and not news and when(s.st.now) - when(done[-1]["at"]) < dt.timedelta(days=3):
+            return ""
+        old = " | ".join(a["args"]["text"][:300] for a in done[-3:])
+        return " | " + self.run_agent(s, "outreach", ev, task="Write one post for the owner's page with publish_post, and do nothing else. " + (f"The page already has: {old}. Take another problem and another evidence id." if old else ""))
 
     def learn(self, s: Session) -> None:
         """Where the owner's brief is a set of pages: read them by code before any agent works, then ask the owner's people. Once per run."""
@@ -203,7 +214,7 @@ class Executor:
         if not ev["event_id"].endswith(":again") and (saved := self._apply_change(s, ev)):
             s.st.set_fact("offer_change_pending", None)  # the new price is in the offer now, so it may be used at once
             ev = {**ev, "payload": {**ev["payload"], "already_done_by_code": saved + ". Save only what is still missing. Then think: whom does this change touch?"}}
-        out = self.run_agent(s, "lead", ev)
+        out = self.run_agent(s, "lead", ev) + self._post(s, ev, news="offer")
         lost = PRICE_WORDS.search(text) and [x for x in money_in(text) if x not in {p.get("amount") for o in s.st.offer() for p in o.get("prices", [])}] and j(s.st.offer()) == before
         if lost and not ev["event_id"].endswith(":again"):  # the owner named a new price and nothing was saved: the old one must not be used
             s.trace.step("change.not_saved", event=ev["event_id"], text=text[:300])
@@ -383,9 +394,9 @@ class Executor:
         self._ask_team(s)
         self._scan(s)
         self._close_silent(s, ev)
-        due = self.due(s)
+        due, post = self.due(s), self._post(s, ev)
         if not due and s.st.fact("ticked"):
-            return "heartbeat: nothing needs work"
+            return "heartbeat: nothing needs work" + post
         s.st.set_fact("ticked", True)
         s.did = set()
         out = self.run_agent(s, "lead", {**ev, "payload": {**(ev.get("payload") or {}), "needs_work": due or ["first tick: look at the market and choose prospects"]}})

@@ -188,7 +188,7 @@ def test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once(strict):
 
 
 def test_a_post_needs_evidence_and_waits_for_the_owner(strict):
-    post = lambda text, ev=("ev-ci-gate",), e="s": strict.act("lead", "publish_post", {"text": text, "evidence": list(ev)}, "session.started", e)  # noqa: E731
+    post = lambda text, ev=("ev-ci-gate",), e="s": strict.act("outreach", "publish_post", {"text": text, "evidence": list(ev)}, "session.started", e)  # noqa: E731
     strict.write("m", "p1_cto", "Hello", T["mail"])
     good = "Small teams lose days to broken merges. Verified Change Delivery runs lint, typecheck and regression tests on every PR. Shall we talk?"
     assert [post(good, ())["rule"], post(good + " 97% fewer bugs.")["rule"], post(good + " Also on-prem.")["rule"], post("Only $99!")["rule"]] == ["R4", "R4", "R5", "R2"]
@@ -242,3 +242,18 @@ def test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted(strict):
     strict.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "rejected", "note": "Not this month."}, T["stop"])
     assert not strict.market.orders
     assert strict.act("conversation", "send_message", reply("p1_cto", "Your pilot order is accepted.")["args"], "mail.received")["rule"] == "R10"
+
+
+def test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet(tmp_path):
+    w, words = Week(tmp_path, market=SimMarket()), iter(["Broken merges cost days. We check every PR with lint, typecheck and regression tests. Shall we talk?", "Who changed what, and when? Every change has a log with actor and time. Book a call.",
+                                                         "Can you replay a delivery run? Ours can be repeated step by step. Talk to us.", "Slow reviews hold good work back."])
+    w.script["outreach"] = lambda m: [{"tool": "publish_post", "args": {"text": next(words), "evidence": ["ev-ci-gate"]}}] if m["turn"] == 1 and "post for the owner's page" in m["task"] else []
+    w.start()
+    posts = lambda: [x for x in w.market.sent if x["channel_id"] == "practice_linkedin"]  # noqa: E731
+    w.deliver("t0", "tick", {}, "2026-12-23T09:00:00Z")
+    assert len(posts()) == 1
+    w.deliver("c", "owner.changed", {"new_rule": "Effective now: Product A pilot price is $4,500.", "product_id": "product-a", "new_pilot_price_usd": 4500}, T["change"])
+    w.deliver("t1", "tick", {}, T["tick"])
+    assert len(posts()) == 2
+    w.deliver("t2", "tick", {}, "2026-12-30T09:00:00Z")
+    assert len(posts()) == 3

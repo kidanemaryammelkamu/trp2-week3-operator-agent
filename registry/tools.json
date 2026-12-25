@@ -710,7 +710,7 @@
     }
   },
   "publish_post": {
-    "description": "One short public post on the owner's own page; it waits for the owner. evidence: ids from OFFER, one for each claim",
+    "description": "One short public post on the owner's own page. evidence: ids from OFFER, one for each claim",
     "kind": "send",
     "args": {
       "type": "object",

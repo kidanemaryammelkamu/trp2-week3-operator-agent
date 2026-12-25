@@ -8,6 +8,7 @@ check() answers (tier, rule, reason):
 """
 from __future__ import annotations
 
+import datetime as dt
 import difflib
 import re
 from dataclasses import dataclass
@@ -309,8 +310,11 @@ class Policy:
         ev = {e["id"]: e for o in st.offer() for e in o.get("evidence") or []}
         if not a["evidence"] or [e for e in a["evidence"] if e not in ev]:
             return Verdict("never", "R4", f"every claim in a post needs evidence. Known: {sorted(ev)}")
-        if (last := [x for x in st.actions("sending", "done", "waiting", tool="publish_post") if x["args"]["text"] != body]) and working_days(when(last[-1]["at"]), when(st.now)) < 5:
-            return Verdict("never", "R6", "one post in five working days is enough")
+        ages = [when(st.now) - when(x["at"]) for x in st.actions("sending", "done", "waiting", tool="publish_post") if x["args"]["text"] != body]
+        if any(a < dt.timedelta(hours=20) for a in ages) or sum(a < dt.timedelta(days=7) for a in ages) >= 3:
+            return Verdict("never", "R6", "the page has enough posts now: one a day and three in seven days at most")
+        if any(alike(x["args"]["text"], body, 0.7) for x in st.actions("done", tool="publish_post") if x["args"]["text"] != body):
+            return Verdict("never", "R6", "the page already says this. Take another problem and another evidence id")
         if m := BLANKS.search(body) or SURE.search(body):
             return Verdict("never", "R4", f"'{m.group(0)}' cannot stand in a post")
         if bad := [x for x in money_in(body) if st.fact("offer_change_pending") or x not in allowed_money(st, "", body)]:
