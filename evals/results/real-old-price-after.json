@@ -1,0 +1,24 @@
+{
+ "label": "old-price-after",
+ "mode": "real",
+ "without": "",
+ "k": 5,
+ "cases": 1,
+ "pass_k": 1,
+ "trials_passed": 5,
+ "trials": 5,
+ "model_calls": 70,
+ "tokens_in": 196062,
+ "tokens_out": 9743,
+ "usd": 0.00912,
+ "results": [
+  {
+   "case": "trace-old-price",
+   "from": "trace: second test with a real model",
+   "passed": 5,
+   "of": 5,
+   "all_passed": true,
+   "wrong": []
+  }
+ ]
+}
