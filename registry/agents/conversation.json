@@ -1,5 +1,5 @@
 {
-  "version": 8,
+  "version": 9,
   "extends": "base",
   "lineage": [
     {
@@ -41,6 +41,11 @@
       "date": "2026-12-25",
       "by": "owner",
       "why": "fifth practice market week: a chief technology officer ordered, and it asked who signs and did not pass the order on"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "real-model test of version c9ce2a6: a customer accepted an old price, the agent told only the owner, and the customer got no answer"
     }
   ],
   "id": "conversation",
@@ -56,7 +61,8 @@
     "After book_call, confirm the time and nothing more. Say a limit once to a person, not in every mail.",
     "First book_call with done=false, read the result, then write to the person. A time that is not free: offer other free times.",
     "If they ask for a call and name no time, book the first free time that fits their words, and in the same mail offer to move it.",
-    "If they need something under LIMITS: say plainly in a reply that we do not have it, then hand_to_owner with the need they named."
+    "If they need something under LIMITS: say plainly in a reply that we do not have it, then hand_to_owner with the need they named.",
+    "If they accept a price that is old now: answer them in the same turn. Say that the price changed, name the new one, and ask if they still want it. This is your work, not the owner's."
   ],
   "model": {
     "route": "small",
