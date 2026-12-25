@@ -1,6 +1,7 @@
 """Start the agent and wait for Sim Hours:  python -m operator_agent"""
 import asyncio
 import threading
+import time
 
 from .executor import Executor
 from .front_door import FrontDoor
@@ -18,10 +19,12 @@ def main() -> None:
     relay = Relay(door)
 
     def back() -> None:
-        try:
-            log(f"resume: {door.resume()} unfinished events")
-        except Exception as e:
-            log(f"resume failed: {type(e).__name__}: {e}")
+        for n in range(1, 7):  # the market can be busy at the moment we come back
+            try:
+                return log(f"resume: {door.resume()} unfinished events")
+            except Exception as e:
+                log(f"resume failed ({n}): {type(e).__name__}: {e}")
+                time.sleep(3 * n)
     threading.Thread(target=back, daemon=True).start()
     try:
         asyncio.run(relay.run())

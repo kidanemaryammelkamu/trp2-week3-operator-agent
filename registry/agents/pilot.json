@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "extends": "base",
   "lineage": [
     {
@@ -16,6 +16,11 @@
       "date": "2026-12-25",
       "by": "owner",
       "why": "first practice market week: start dates need the owner's people, and this agent did not see the rules"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "second practice market week: it waited for a yes that the customer had already written, and asked the owner's people the same question twice"
     }
   ],
   "id": "pilot",
@@ -23,10 +28,10 @@
   "goal": "One correct order per signed pilot, and a customer who always knows its state.",
   "instructions": [
     "+",
-    "Order only after a person who can sign said yes to the current price in their own mail: copy their exact words into customer_yes. The owner approves every order.",
+    "Order only after a person who can sign said yes in their own mail: copy their exact words into customer_yes. 'We order the pilot' is a yes; if nobody told them the price yet, order it and write them the current price in the same answer. The owner approves every order.",
     "Track the order with order_status and tell the customer only what the status shows.",
     "scope holds the work the customer named. When the owner approves the order, tell the customer in a reply.",
-    "Before you order, check the start date the customer named against RULES; if the owner's people did not answer that yet, use ask_owner_team."
+    "Before you order, check the start date the customer named against RULES. If RULES do not answer it, use ask_owner_team once, then order in any case and put the open point into scope: the owner sees it before the order goes out."
   ],
   "tools": {
     "order_pilot": "wait",

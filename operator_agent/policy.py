@@ -288,6 +288,13 @@ class Policy:
             return None
         return Verdict("never", "R1", "nobody at this company wrote to us, and these words are not in their record. If there is no request to stop, there is nothing to record")
 
+    def _ask_owner_team(self, a: dict, event_kind: str) -> Verdict | None:
+        """A person needs time to answer. One good question per mail; then we work with what we know."""
+        ev = a.pop("_event", "")
+        if event_kind == "session.started" or not [x for x in self.st.actions("done", "failed", tool="ask_owner_team") if x["event"] == ev]:
+            return None
+        return Verdict("never", "owner", "you already asked the owner's people once about this event. Go on with what you know, and name the open point where the owner sees it: in the order's scope or in hand_to_owner")
+
     def _record_opt_out(self, a: dict, event_kind: str) -> Verdict | None:
         return self._asked_to_stop(a.get("prospect") or self.st.company_of(a["who"]) or a["who"], a["words"], event_kind)
 

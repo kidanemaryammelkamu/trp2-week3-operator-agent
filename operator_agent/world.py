@@ -20,6 +20,9 @@ from .mcp_util import tool_json
 RETRYABLE = re.compile(r"\b50[0234]\b|timeout|timed out|temporar|^unavailable|(?:service|server)(?: is)? unavailable|(?:service|server)_unavailable|rate.?limit|too many requests|internal.?(?:server )?error|server (?:error|busy)|empty_error", re.I)  # "the slot is busy" is an answer, not a broken service
 
 
+SLOW = {"ask_person": 55}  # seconds: a person in the market thinks before they answer; all other tools get 15
+
+
 class WorldError(Exception):
     """lost=True: the request may have been carried out, but we did not get the answer."""
 
@@ -107,7 +110,7 @@ class McpWorld:
     def call(self, tool: str, args: dict, budget_s: float = 25.0, can_repeat: bool = True, stop: Any = None) -> dict:
         """can_repeat=False: a write without a key. It is tried once; if the answer is lost, we say so."""
         async def once(s: Any) -> dict:
-            r = await s.call_tool(tool, args, read_timeout_seconds=15)
+            r = await s.call_tool(tool, args, read_timeout_seconds=SLOW.get(tool, 15))
             return unwrap(tool_json(r), bool(getattr(r, "is_error", False)))
 
         async def go() -> dict:
@@ -123,13 +126,13 @@ class McpWorld:
                 except Exception as e:
                     err, bad = WorldError(tool, "timeout", type(e).__name__, lost=sent), self._session
                 again = err.code in ("timeout", "unavailable") or RETRYABLE.search(f"{err.code} {err.message}")
-                if not again or (sent and not can_repeat) or time.monotonic() + wait > end:
+                if not again or tool in SLOW or (sent and not can_repeat) or time.monotonic() + wait > end:
                     raise err
                 await asyncio.sleep(wait * random.uniform(0.5, 1.0))
                 if stop and stop():  # a retry is a write too
                     raise err
                 wait = min(wait * 2, 4)
-        return self._wait(go(), budget_s + 45)
+        return self._wait(go(), budget_s + 45 + SLOW.get(tool, 0))
 
     def close(self) -> None:
         if self._close:

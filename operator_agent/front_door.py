@@ -38,6 +38,7 @@ class FrontDoor:
         self.within = answer_within
         self.pool = ThreadPoolExecutor(8, thread_name_prefix="event")
         self.busy: dict[str, threading.Event] = {}
+        self.ready: dict[str, threading.Event] = {}
         self._mk = threading.Lock()
 
     def call(self, tool: str, args: dict, run_id: str = "") -> dict:
@@ -83,6 +84,7 @@ class FrontDoor:
         self._seed(s, a)
         self._start(run, {"event_id": "start", "kind": "session.started", "virtual_now": a.get("virtual_now"),
                           "payload": {k: a.get(k) for k in ("client_name", "brief", "goal", "products", "deadline_at")}})
+        self.ready.setdefault(run, threading.Event()).wait(self.within)  # say yes when the owner's rules are read, so the first mail already meets them
         return ans
 
     def _seed(self, s: Any, a: dict) -> None:
@@ -153,6 +155,7 @@ class FrontDoor:
             else:
                 self._attach(s)
                 self.ex.learn(s)
+                self.ready.setdefault(run, threading.Event()).set()
                 if ev["event_id"] == "start" and (b := s.st.fact("brief")):
                     ev = {**ev, "payload": {**ev["payload"], "owner_pages": b["pages"], "already_done_by_code": "offer, prices, evidence, limits and rules of these pages are saved, and the owner's people were asked. Save only what is missing or wrong."}}
                 self.ex.look(s)
@@ -161,6 +164,7 @@ class FrontDoor:
         except Exception as e:  # one bad event must not stop the agent
             self.ex.session(run).trace.step("error", event=ev["event_id"], error=f"{type(e).__name__}: {e}")
             out = {"status": "deferred", "summary": f"not finished: {type(e).__name__}"}
+        self.ready.setdefault(run, threading.Event()).set()  # also after a mistake or a contract check
         self.store.put(f"out:{run}", ev["event_id"], out)
         self.store.run("UPDATE queue SET state=? WHERE run=? AND event_id=?", ({"deferred": "later", "ignored": "held"}.get(out["status"], "done"), run, ev["event_id"]))
         with self._mk:

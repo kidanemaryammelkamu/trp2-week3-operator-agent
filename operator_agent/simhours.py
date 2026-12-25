@@ -66,7 +66,7 @@ def read_pages(pages: dict[str, str]) -> dict:
     for m in re.finditer(r"\bdo not (?:claim|promise|offer)\s+([^.\n]+(?:\.\d+[^.\n]*)*)|\bdo not hold\s+([^.\n]+)", text, re.I):
         for part in re.split(r",\s*(?:or\s+|and\s+)?|\s+or\s+", (m[1] or m[2]).strip()):
             part = re.sub(r"\s+(?:support|deployment)$", "", re.sub(r"^customer-managed\s+", "", part.strip()))
-            words = [w for k, ws in SAME.items() if k in part.lower() for w in ws] or re.findall(r"\d+\.\d+", part) or [part.lower()]
+            words = SAME["hsm"] if "hsm" in part.lower() else [w for k, ws in SAME.items() if k in part.lower() for w in ws] or re.findall(r"\d+\.\d+", part) or [part.lower()]
             lid = "no-" + re.sub(r"[^a-z0-9.]+", "-", part.lower()).strip("-")
             words = [w for w in words if not any(w in x["keywords"] for x in out["limits"])]
             if part and words:
@@ -145,7 +145,7 @@ class SimHours:
             name, _, job = show.partition(" · ")
             mine = next((x for x in leads if str(x.get("company") or "-").lower() in show.lower() or pid.startswith(f"{x['lead_id']}_")), None)
             role = str(p.get("role") or "")
-            people.append({"person_id": pid, "name": name, "title": job.rsplit(", ", 1)[0] if mine else job or role, "lead": mine["lead_id"] if mine else "",
+            people.append({"person_id": pid, "name": name, "asks": [str(q) for q in p.get("suggested_questions") or []], "title": job.rsplit(", ", 1)[0] if mine else job or role, "lead": mine["lead_id"] if mine else "",
                            "team": not mine and not re.search(r"prospect|contractor|vendor|customer", role, re.I), "role": role})
         return leads, people, view.get("run") or {}
 

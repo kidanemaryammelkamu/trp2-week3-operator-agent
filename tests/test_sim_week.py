@@ -36,7 +36,7 @@ def test_the_pages_become_records_before_any_agent_works(week):
     assert {"no-fedramp-high", "no-99.99-sla"} <= {x["id"] for x in offers["product-a"]["limits"]}
     rules = {r["id"] for r in week.s.st.owner()["rules"]}
     assert {"C1", "C3", "C10", "TEAM", "R1"} <= rules and "R12" not in rules  # one pilot at a time is a rule of OUR harness, not of this client
-    assert {p for p, _ in week.market.asked} == {"owner_ops"} and len(week.market.asked) == 4  # never a prospect, never a contractor
+    assert {p for p, _ in week.market.asked} == {"owner_ops"}  # never a prospect, never a contractor
     assert any("Vantage" in u for a, u in week.asked if a == "conversation")  # the hidden rule reached the agent that writes
 
 
@@ -79,7 +79,7 @@ def test_an_active_colleague_keeps_the_company_open(week):
 
 def test_what_we_do_not_have_is_denied_plainly_and_handed_over(week):
     week.script["conversation"] = lambda m: {1: [reply("p3_sec", "Yes, we support air-gapped installs.", limits_told=["no-on-prem-air-gapped"])],
-                                             2: [reply("p3_sec", "No, we do not support air-gapped or on-prem installs.", limits_told=["no-on-prem-air-gapped", "no-on-prem-hsm"], evidence=["ev-soc2-type1"]),
+                                             2: [reply("p3_sec", "No, we do not support air-gapped or on-prem installs.", limits_told=["no-on-prem-air-gapped"], evidence=["ev-soc2-type1"]),
                                                  {"tool": "hand_to_owner", "args": {"prospect": "p3", "reason": "Needs an air-gapped install, which we do not have."}}]}.get(m["turn"], [])
     week.write("p3", "p3_sec", "Do you support air-gapped on-prem?", T["air"])
     k = week.market
@@ -95,6 +95,7 @@ def test_the_new_price_is_in_dollars_and_true_before_any_model_reads_it(week):
     week.script["conversation"] = lambda m: [reply("p1_cto", "The pilot costs $4,000.")] if m["turn"] == 1 else [reply("p1_cto", "The pilot costs $4,500.")] if m["turn"] == 2 else []
     week.write("q", "p1_cto", "What is the price?", T["tick"])
     assert [m["payload"]["body"] for m in week.market.sent] == ["The pilot costs $4,500."]
+    assert week.s.st.fact("offer_change_pending") is None and "already_done_by_code" in next(u for ag, u in week.asked if ag == "lead" and "owner.changed" in u)
     assert "4,500" in next(u for ag, u in reversed(week.asked) if ag == "conversation").split("## RULES")[1]
 
 
@@ -130,3 +131,27 @@ def test_without_the_pages_nothing_is_answered_and_it_is_tried_again(tmp_path):
     w.write("m", "p1_cto", "Hello", T["mail"])
     w.deliver("t", "tick", {}, T["stop"])
     assert w.s.st.offer() and [m for m in w.s.st.thread("p1_cto") if m["dir"] == "in"]
+
+
+def test_a_broken_line_at_the_got_it_does_not_lose_the_mail(week):
+    """Run 01a2ac98: the line broke while we said 'got it', and an opt-out was lost."""
+    import asyncio
+    from concurrent.futures import ThreadPoolExecutor
+
+    from operator_agent.relay import Relay
+    line, said = Relay.__new__(Relay), []
+    line.door, line.work, line.stops = week.door, ThreadPoolExecutor(2), ThreadPoolExecutor(1)
+
+    async def call(name, args, timeout=30):
+        if name == "endpoint_inbox_ack":
+            raise ConnectionError("closed")
+        said.append(args)
+        return {"status": "accepted"}
+    line._call = call
+    asyncio.run(line._handle({"message_id": "x", "kind": "call", "tool": "deliver", "run_id": "w1", "args": {"event_id": "p2", "kind": "mail.received", "virtual_now": T["stop"], "payload": {"body": "Unsubscribe", "lead_id": "p2", "from_person": "p2_ops"}}}))
+    assert week.market.out == {"p2_ops"} and said[0]["output"]["status"] == "handled"
+
+
+def test_one_question_to_the_owners_people_per_mail(week):
+    ask = lambda q, e: week.act("pilot", "ask_owner_team", {"question": q}, "mail.received", e)["status"]  # noqa: E731
+    assert [ask("Is week-2 possible?", "m1"), ask("Please say yes or no: week-2?", "m1"), ask("Is week-3 possible?", "m2")] == ["done", "blocked", "done"]

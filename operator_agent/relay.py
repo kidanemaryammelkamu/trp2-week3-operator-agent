@@ -101,12 +101,16 @@ class Relay:
         loop = asyncio.get_running_loop()
         try:
             if kind in ("call", "health"):
-                if tool in SLOW:
-                    await self._call("endpoint_inbox_ack", {"message_id": mid})
                 if tool in FAST:
                     reply["output"] = self.door.call(tool, args, run)
                 else:
-                    reply["output"] = await loop.run_in_executor(self.stops if tool == "stop" else self.work, self.door.call, tool, args, run)
+                    job = loop.run_in_executor(self.stops if tool == "stop" else self.work, self.door.call, tool, args, run)  # first save and work ...
+                    if tool in SLOW:
+                        try:
+                            await self._call("endpoint_inbox_ack", {"message_id": mid}, 10)  # ... then say "got it": a broken line here must not lose the event
+                        except Exception as e:
+                            log(f"ack failed: {type(e).__name__}; the work goes on")
+                    reply["output"] = await job
             elif kind == "probe":
                 reply["output"] = {"status": 200, "body": {"ok": True, "service": "operator-agent"}}
             else:
@@ -116,7 +120,7 @@ class Relay:
         except Exception as e:
             log(f"error in {kind}/{tool}: {type(e).__name__}: {e}")
             reply["error"] = {"code": "internal_error", "message": type(e).__name__}
-        for _ in range(4):
+        for _ in range(8):
             try:
                 how = (await self._call("endpoint_reply", reply)).get("status")
                 break

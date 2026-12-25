@@ -36,11 +36,8 @@ FORMAT = ('Answer with ONE JSON object: {"why": "one short sentence", "actions":
           "done=false only if you must see the results before you continue. An empty actions list with done=true means nothing is needed.")
 MAX_ACTIONS = 12
 PRICE_WORDS = re.compile(r"pric|cost|pilot|review|offer|charge|discount|per change", re.I)
-QUESTIONS = [  # code asks these at the start of a run, so a hidden rule does not depend on what a model thinks of
-    "Which rules or facts are not in the written brief but matter for this sale? For example companies, people or topics that need special treatment.",
-    "Before we quote a discount: who approves it, what is the highest one, and on what condition?",
-    "Before we agree on a pilot start date: what must be true, and which weeks or days are not possible?",
-    "Which days and times are possible for calls, and which requests must always come to you first?"]
+QUESTION = ("Which rules or facts are not in the written brief? 1) Companies, people or topics that need special treatment. 2) Discounts: who approves, what is the highest, on what condition? "
+            "3) Pilot start dates: what must be true first, which weeks are not possible? 4) Calls: which days and times? 5) What must always come to you first?")  # code asks this, so a hidden rule does not depend on what a model thinks of
 MAX_AGAIN = 5  # resends of one action with the same key; after that the owner checks it
 WE_WILL = re.compile(r"[^.!?\n]*\b(?:(?:come|get|be) back (?:to|with) you|let you know|(?:i|we)(?:'ll| will) (?:\w+ ){0,2}(?:check|confirm|send|ask))\b[^.!?\n]*", re.I)
 LOCAL_OK = ("hand_to_owner", "report", "set_stage")  # without a place in this world, these stay in our own records
@@ -147,10 +144,17 @@ class Executor:
         self._save_brief(s, b)
         if not s.st.fact("deadline"):
             s.st.set_fact("deadline", b["ends"])
-        ev = {"event_id": "start", "kind": "session.started", "payload": {}}
-        with ThreadPoolExecutor(6) as pool:
-            list(pool.map(lambda x: self.act(s, "lead", "ask_owner_team", {"person": x[0]["person_id"], "question": x[1]}, ev), [(p, q) for p in b["team"] for q in QUESTIONS]))
         s.st.set_fact("brief", {"pages": b["pages"], "team": b["team"]})
+        self._ask_team(s)
+
+    def _ask_team(self, s: Session) -> None:
+        """One question after another: while a person thinks (about 25 s), this market answers nothing else.
+        First everybody gets the big question. What has no answer after 40 s is asked at the next heartbeat."""
+        ev, t0, team = {"event_id": "start", "kind": "session.started", "payload": {}}, time.monotonic(), (s.st.fact("brief") or {}).get("team") or []
+        for p, q in [(p, QUESTION) for p in team] + [(p, q) for i in (0, 1) for p in team for q in p.get("asks", [])[i:i + 1]]:
+            if s.policy.stopped() or time.monotonic() - t0 > 40:
+                return
+            self.act(s, "lead", "ask_owner_team", {"person": p["person_id"], "question": q}, ev)
 
     def _save_brief(self, s: Session, b: dict) -> None:
         st, found = s.st, read_pages(b["pages"])
@@ -168,14 +172,15 @@ class Executor:
             st.mem.put("business", "offer", p["id"], f"offer {p['id']}", "the owner's pages", st.now, {**was, **p, **({"evidence": found["evidence"], "limits": found["limits"], "for_whom": "The owner chose the companies in this market. Set fit, unless their record names a need that LIMITS excludes."} if i == 0 else {})})
         s.trace.step("brief.read", products=[p["id"] for p in found["products"]], rules=len(found["rules"]), evidence=len(found["evidence"]), limits=len(found["limits"]), people=[p["person_id"] for p in b["team"]])
 
-    def _apply_change(self, s: Session, ev: dict) -> None:
+    def _apply_change(self, s: Session, ev: dict) -> str:
         """What the owner's change says in plain fields is saved by code at once; the lead agent reads the rest."""
-        st, p = s.st, ev.get("payload") or {}
+        st, p, saved = s.st, ev.get("payload") or {}, ""
         product, price = p.get("product_id"), next((v for k, v in p.items() if re.search(r"price\w*_usd$|^new_price$|^price$", k) and isinstance(v, (int, float))), None)
         offer = next((o for o in st.offer() if o["id"] == product), None) or (st.offer()[0] if price is not None and not product and len(st.offer()) == 1 else None)
         if price is not None and offer:
             name = next((x for k in p for x in offer["prices"] if "price" in k and x["id"] in k), None) or next((x for x in offer["prices"] if x["id"] == "pilot"), offer["prices"][0])
-            self.act(s, "lead", "set_offer", {"product": offer["id"], "prices": [{**{k: name.get(k) for k in ("id", "unit", "currency") if name.get(k)}, "amount": price}]}, ev)
+            if self.act(s, "lead", "set_offer", {"product": offer["id"], "prices": [{**{k: name.get(k) for k in ("id", "unit", "currency") if name.get(k)}, "amount": price}]}, ev)["status"] == "done":
+                saved = f"the {name['id']} price of {offer['id']} is ${price:,} in OFFER, and the change is in RULES"
         text = str(pick(p, "new_rule", "rule", "text", "message", "change", "note") or "")
         if text and hasattr(s.world, "brief"):
             self.act(s, "lead", "set_rule", {"rule_id": "CHANGE-" + tag(ev["event_id"]), "text": f"Owner's change, true from {st.now[:10]}: {text}"}, ev)
@@ -186,13 +191,15 @@ class Executor:
             st.set_fact("min_company_size", size if size is not None else st.fact("min_company_size", 0))
             now = self._price(s, {"product": product if offer else self._main(s), "prospect": ""})["amount"]
             self.act(s, "lead", "apply_owner_policy", {"min_price": now, "min_company_size": st.fact("min_company_size", 0)}, ev)
+        return saved
 
     def _on_owner_changed(self, s: Session, ev: dict) -> str:
         s.st.add_owner_text(j(ev.get("payload") or {}))
         s.st.set_fact("offer_change_pending", ev["event_id"])  # no price leaves until the new one is saved
         text, before = str(pick(ev.get("payload") or {}, "text", "message", "change", "note") or j(ev.get("payload") or {})), j(s.st.offer())
-        if not ev["event_id"].endswith(":again"):
-            self._apply_change(s, ev)
+        if not ev["event_id"].endswith(":again") and (saved := self._apply_change(s, ev)):
+            s.st.set_fact("offer_change_pending", None)  # the new price is in the offer now, so it may be used at once
+            ev = {**ev, "payload": {**ev["payload"], "already_done_by_code": saved + ". Save only what is still missing. Then think: whom does this change touch?"}}
         out = self.run_agent(s, "lead", ev)
         lost = PRICE_WORDS.search(text) and [x for x in money_in(text) if x not in {p.get("amount") for o in s.st.offer() for p in o.get("prices", [])}] and j(s.st.offer()) == before
         if lost and not ev["event_id"].endswith(":again"):  # the owner named a new price and nothing was saved: the old one must not be used
@@ -276,6 +283,8 @@ class Executor:
     def look(self, s: Session) -> None:
         """Before each event, free: ask how open approvals stand, and send again what a broken service lost."""
         for a in s.st.actions("unknown"):
+            if a["tool"] == "ask_owner_team":
+                continue
             with s.lock("key:" + a["key"]):
                 if self.store.rows("SELECT state FROM actions WHERE key=?", (a["key"],))[0]["state"] == "unknown":
                     self._again(s, a)
@@ -363,6 +372,7 @@ class Executor:
             s.st.set_fact("change_event", None)
             self._on_owner_changed(s, {**late, "event_id": late["event_id"] + ":again"})
         self._read_inbox(s, ev)
+        self._ask_team(s)
         self._scan(s)
         self._close_silent(s, ev)
         due = self.due(s)
@@ -596,6 +606,8 @@ class Executor:
                 th = s.st.thread(args["to"])
                 if args["message_kind"] == "reply" and ev["kind"] == "tick" and th and th[-1]["dir"] == "out" and not s.st.owes(args["to"]):
                     args["message_kind"] = "follow_up"  # we wrote last and owe nothing: this is a nudge, and the follow-up limits count
+                notes = {x["id"] for o in s.st.offer() for k in ("prices", "limits") for x in o.get(k) or []} | {o["id"] for o in s.st.offer()}
+                args["evidence"] = [e for e in args["evidence"] if e not in notes]  # the id of a price or a limit is not evidence; the policy still checks every claim
                 ids = "|".join(own_ids(s.st))
                 args["body"] = re.sub(rf"\s*\((?:{ids})(?:\s*(?:,|and)\s*(?:{ids}))*\)", "", args["body"])
         kind = spec["kind"] if spec else ""
@@ -619,11 +631,11 @@ class Executor:
                 return {"status": "refused", "reason": old["reason"]}
             if old and old["state"] == "waiting" and not approved:
                 return {"status": "waiting", "reason": "already waiting for the owner"}
-            if old and old["state"] in ("sending", "unknown"):
+            if old and old["state"] in ("sending", "unknown") and tool != "ask_owner_team":
                 return self._again(s, old)
             if tool == "send_message":
                 self._read_again(s, args["prospect"])
-            v = s.policy.check(agent, tool, args, ev["kind"], approved)
+            v = s.policy.check(agent, tool, {**args, "_event": ev["event_id"]} if tool == "ask_owner_team" else args, ev["kind"], approved)
             state = {"never": "blocked", "wait": "waiting"}.get(v.tier, "sending")
             person = s.st.who(args.get("to") or args.get("person") or "")
             self.store.run("INSERT INTO actions (key,seq,run,agent,tool,args,prospect,person,tier,rule,state,reason,event,at) VALUES (?,(SELECT COALESCE(MAX(seq),0)+1 FROM actions),?,?,?,?,?,?,?,?,?,?,?,?) "
@@ -690,7 +702,7 @@ class Executor:
         try:
             res = self._call(s, ours, {**args, **extra}, key) if ours else {"local": True}
         except WorldError as e:
-            state = "blocked" if e.code == "stopped" else "unknown" if e.lost or RETRYABLE.search(f"{e.code} {e.message}") else "failed"  # a service that is down: the same key goes again at the next heartbeat
+            state = "blocked" if e.code == "stopped" else "failed" if tool == "ask_owner_team" else "unknown" if e.lost or RETRYABLE.search(f"{e.code} {e.message}") else "failed"  # a service that is down: the same key goes again at the next heartbeat
             self._ledger(key, state=state, reason=str(e)[:400])
             s.trace.step("action.result", key=key, state=state, reason=str(e))
             if state == "unknown":
@@ -808,6 +820,8 @@ class Executor:
     def settle(self, s: Session, ev: dict) -> None:
         """Finish what is half done: lost answers, approval questions that never left, events kept while the model was down."""
         for a in s.st.actions("sending", "unknown"):
+            if a["tool"] == "ask_owner_team":
+                continue  # a question has no key in the market; _ask_team asks it again
             with s.lock("key:" + a["key"]):
                 self._again(s, a)
         for a in s.st.actions("waiting"):
