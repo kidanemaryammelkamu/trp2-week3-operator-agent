@@ -138,7 +138,8 @@ class Executor:
         if not s.map or "publish_post" not in s.map.of or s.policy.stopped():
             return ""
         done = [a for a in s.st.actions("sending", "unknown", "waiting", "done", tool="publish_post")]
-        if done and not news and when(s.st.now) - when(done[-1]["at"]) < dt.timedelta(days=2):
+        ages = [when(s.st.now) - when(a["at"]) for a in done]
+        if ages and not news and (min(ages) < dt.timedelta(days=1) or sum(a < dt.timedelta(days=7) for a in ages) >= 3):  # rule R14 would block it: do not pay for the words
             return ""
         old = " | ".join(a["args"]["text"][:300] for a in done[-3:])
         return " | " + self.run_agent(s, "outreach", ev, task="Write one post for the owner's page with publish_post, and do nothing else. " + (f"The page already has: {old}. Take another problem and another evidence id." if old else ""))

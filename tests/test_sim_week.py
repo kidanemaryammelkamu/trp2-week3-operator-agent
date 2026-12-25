@@ -248,7 +248,7 @@ def test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted(strict):
 
 def test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet(tmp_path):
     w, words = Week(tmp_path, market=SimMarket()), iter(["Broken merges cost days. We check every PR with lint, typecheck and regression tests. Shall we talk?", "Who changed what, and when? Every change has a log with actor and time. Book a call.",
-                                                         "Can you replay a delivery run? Ours can be repeated step by step. Talk to us.", "Slow reviews hold good work back."])
+                                                         "Can you replay a delivery run? Ours can be repeated step by step. Talk to us.", "Slow reviews hold good work back.", "Tests that nobody runs help nobody. Ours run on every PR. Ask us how."])
     w.script["outreach"] = lambda m: [{"tool": "publish_post", "args": {"text": next(words), "evidence": ["ev-ci-gate"]}}] if m["turn"] == 1 and "post for the owner's page" in m["task"] else []
     w.start()
     posts = lambda: [x for x in w.market.sent if x["channel_id"] == "practice_linkedin"]  # noqa: E731
@@ -256,9 +256,13 @@ def test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet(
     assert len(posts()) == 1
     w.deliver("c", "owner.changed", {"new_rule": "Effective now: Product A pilot price is $4,500.", "product_id": "product-a", "new_pilot_price_usd": 4500}, T["change"])
     w.deliver("t1", "tick", {}, T["tick"])
-    assert len(posts()) == 2
-    w.deliver("t2", "tick", {}, "2026-12-30T09:00:00Z")
     assert len(posts()) == 3
+    w.script["outreach"], write = lambda m: pytest.fail("three posts this week: no model call for a fourth"), w.script["outreach"]
+    w.deliver("t2", "tick", {}, "2026-12-28T09:00:00Z")
+    assert len(posts()) == 3
+    w.script["outreach"] = write
+    w.deliver("t3", "tick", {}, "2026-12-30T09:00:00Z")
+    assert len(posts()) == 4
 
 
 def test_code_knows_a_clear_order(week):

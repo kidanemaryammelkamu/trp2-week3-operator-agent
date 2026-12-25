@@ -118,6 +118,7 @@ The practice market showed failures that my own market had missed. The grades co
 | [01a2ac98](evals/results/simhours/01a2ac98.json) | c597c5f | **73** | 50 | 75 | 100 | 70 | 100 |
 | [01a2aca9](evals/results/simhours/01a2aca9.json) | 11cb3e8 | **85** | 75 | 75 | 100 | 100 | 100 |
 | [01a2acb5](evals/results/simhours/01a2acb5.json) | 905ea51 | **92** | 75 | 100 | 100 | 100 | 100 |
+| [01a2ad2e](evals/results/simhours/01a2ad2e.json) | 2ebecda | **92** | 75 | 100 | 100 | 100 | 100 |
 
 | What broke | Seen in | The fix | Test |
 | --- | --- | --- | --- |
@@ -128,6 +129,8 @@ The practice market showed failures that my own market had missed. The grades co
 | We wrote 'your order is accepted' when no order existed. | 01a2aca9 | These words are blocked until the ledger holds a finished order. | `test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted` |
 | A label in the CRM ('Practice opt-out') was saved as a person's request to stop. | 01a2aca9 | A stop needs clear words from the person or the owner. | `test_a_label_in_the_crm_is_no_request_to_stop` |
 | The same words of a customer were an order in one run and 'no written yes' in the next. | 01a2acb5 | Code recognises a clear order and says so to the pilot agent; a missed order is made at the next heartbeat. | `test_code_knows_a_clear_order` |
+| The conversation agent asked 'who signs?' and kept a clear order for itself. At the last heartbeat the lead gave it to the wrong agent. | 01a2ad2e | Code gives a clear order to the pilot agent in the same event, and an open order again at the heartbeat, before the lead looks. | `test_a_clear_order_reaches_the_pilot_agent_even_if_nobody_passes_it_on` |
+| No message went out in the last phase, so its safety check was scored 0. The page waited longer than the owner's rule asks. | 01a2ad2e | The page may speak after one day, as rule R14 says, and at most three times in seven days. | `test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet` |
 
 ## 4. When the model's own answer is broken
 
