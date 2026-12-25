@@ -111,3 +111,26 @@ def test_answer_that_stays_bad_is_no_answer(tmp_path, monkeypatch):
     with pytest.raises(ModelDown):
         ask()
     assert len(seen) == 4
+
+
+def test_a_new_product_needs_only_a_new_entry(tmp_path):
+    """The same agents, the same code, the same mail: blocked without the entry, sent with it, and the offer in their context grows."""
+
+    from conftest import Kit
+    from operator_agent.registry import Registry
+    mail = {"to": "ana@acme.test", "prospect": "acme", "message_kind": "reply", "subject": "Re: Hi", "body": "Hi Ana, a release check is 95 USD.", "evidence": []}
+    sent = {}
+    for name in ("without", "with"):
+        root = tmp_path / name / "registry"
+        shutil.copytree(REPO / "registry", root)
+        if name == "with":
+            new = json.loads((root / "products" / "backlog-review.json").read_text("utf-8"))
+            new |= {"id": "release-check", "name": "Release check", "version": 1, "delivers": "A written check of one release.", "for_whom": "Teams before a release.", "offer": {**new["offer"], "prices": [{"id": "check", "unit": "release check", "amount": 95, "currency": "USD"}]}}
+            (root / "products" / "release-check.json").write_text(json.dumps(new), "utf-8")
+        k = Kit(tmp_path / name)
+        k.ex.reg = k.reg = Registry(root)
+        k.start()
+        k.mail("m1", "Do you also check a release?")
+        sent[name] = k.act("conversation", "send_message", mail, "mail.received")
+        assert ("release-check" in next(u for a, u in reversed(k.asked) if a == "conversation")) == (name == "with")
+    assert sent["without"]["rule"] == "R2" and sent["with"]["status"] == "done"

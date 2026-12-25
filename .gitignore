@@ -16,6 +16,7 @@ __pycache__/
 # local state
 state/
 *.db
+*.db-*
 # run logs are evidence: do not ignore *.log
 # interim scenario sources: sealed halves must stay private
 interim/
