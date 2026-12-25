@@ -56,6 +56,15 @@ class Verdict:
     reason: str = ""
 
 
+def order_words(body: str) -> str:
+    """The sentence in which a customer orders the pilot, or ''. A question, a condition or a 'not yet' is no order."""
+    for x in re.split(r"(?<=[.!?])\s+|\n+", body or ""):
+        if re.search(r"\b(?:order|buy|take|sign(?: up)?(?: for)?|start|go ahead with|proceed with)\b[^.?!]{0,60}\bpilot\b", x, re.I) and not x.strip().endswith("?") \
+                and not re.search(r"\b(?:if|whether|before|until|unless|once|after|first|could|would|might|may|maybe|perhaps|consider\w*|think\w*|not|never|how|what|when)\b|n't\b", x, re.I):
+            return x.strip()
+    return ""
+
+
 def alike(a: str, b: str, least: float = 0.5) -> bool:
     """The same template, with small changes for the person."""
     return difflib.SequenceMatcher(None, a.lower().split(), b.lower().split()).ratio() >= least

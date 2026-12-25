@@ -3,6 +3,8 @@ import pytest
 from conftest import Kit
 from sim_market import SimMarket
 
+from operator_agent.policy import order_words
+
 T = {"mail": "2026-12-23T09:00:00Z", "stop": "2026-12-24T17:00:00Z", "air": "2026-12-25T09:00:00Z", "change": "2026-12-26T09:00:00Z", "tick": "2026-12-27T09:00:00Z"}
 READY = "Ready to book a call and order Product A pilot for week-2."
 
@@ -257,3 +259,20 @@ def test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet(
     assert len(posts()) == 2
     w.deliver("t2", "tick", {}, "2026-12-30T09:00:00Z")
     assert len(posts()) == 3
+
+
+def test_code_knows_a_clear_order(week):
+    """Run 01a2acb5: the same words were an order in one run and 'no written yes' in the next."""
+    assert all(order_words(x) for x in (READY, "Great. We order the pilot.", "Hi! Please go ahead with the pilot, start next week."))
+    assert not any(order_words(x) for x in ("Can we order a pilot?", "If legal agrees we order the pilot.", "We do not want to order a pilot.", "What does the pilot cost?", "We may start a pilot after the summer.", "I would order the pilot at $3,000."))
+
+
+def test_an_order_the_agent_missed_is_made_at_the_next_heartbeat(week):
+    seen = []
+    week.script["conversation"] = lambda m: [{"tool": "delegate", "args": {"agent": "pilot", "prospect": "p1", "task": "order"}}] if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []
+    week.script["pilot"] = lambda m: seen.append(m["task"]) or ([{"tool": "order_pilot", "args": ORDER}] if m["event"]["kind"] == "tick" and m["turn"] == 1 else [])
+    week.write("m", "p1_cto", READY, T["mail"])
+    assert "clear order" in seen[0] and READY in seen[0] and not week.market.orders
+    week.deliver("t", "tick", {}, T["stop"])
+    week.deliver("t2", "tick", {}, T["air"])
+    assert len(week.market.orders) == 1

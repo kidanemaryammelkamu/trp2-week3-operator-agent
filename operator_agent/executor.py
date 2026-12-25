@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, own_ids
+from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, order_words, own_ids
 from .registry import Registry
 from .simhours import SimHours, dollars, read_pages
 from .state import RunState, clean_address, when, working_days
@@ -447,6 +447,9 @@ class Executor:
             if m := re.match(r"(\S+): no answer after (\d+) follow-ups; set_stage silent", line):
                 self.act(s, "outreach", "set_stage", {"prospect": m[1], "stage": "silent", "reason": f"no answer after {m[2]} follow-ups; the owner's limit"}, ev)
 
+    def _ordered(self, s: Session, p: str) -> bool:
+        return any(a["prospect"] == p for a in s.st.actions(tool="order_pilot"))
+
     def due(self, s: Session) -> list[str]:
         st, out = s.st, []
         gap, top = st.limit("follow_up_gap_working_days", 5), st.limit("max_follow_ups", 2)
@@ -458,6 +461,10 @@ class Executor:
                 continue  # somebody else at this company is the one we talk to now
             if (owe := st.owes(person)).startswith("new_price") and not st.opted_out(person) and st.stage(co) not in ("declined", "opted_out", "no_fit", "pilot_ordered"):
                 out.append(f"{co}: {person} knows an old price; tell them the price has changed and the new one (conversation)")
+                continue
+            said = next((m for m in reversed(th) if m["dir"] == "in"), None)
+            if said and order_words(said["body"]) and not self._ordered(s, co) and not st.opted_out(person) and st.stage(co) not in ("declined", "opted_out", "no_fit"):
+                out.append(f"{co}: {person} ordered the pilot in their mail and there is no order yet (pilot)")
                 continue
             if st.opted_out(person) or st.stage(co) in END:
                 continue
@@ -549,6 +556,15 @@ class Executor:
                 agent = "research"  # nobody gets a first message before we know who they are
             if agent == "outreach" and who and (th := s.st.thread(who)) and th[-1]["dir"] == "in":
                 agent = "conversation"  # they wrote to us: the agent that can also book the call answers
+            if agent == "pilot" and who and not self._ordered(s, p):
+                last = next((m for m in reversed(s.st.thread(who)) if m["dir"] == "in"), None)
+                if last and (yes := order_words(last["body"])):  # the same words must not be an order today and no order tomorrow
+                    d["task"] += f" CHECKED BY CODE: {who} wrote '{yes}' These words are a clear order; no other yes is needed. If this person may sign, use order_pilot now with exactly these words as customer_yes, and tell them the current price after it."
+                    said = go(agent, d["task"])
+                    if self._ordered(s, p) or s.policy.stopped():
+                        return said
+                    s.trace.step("order.missed", prospect=p, words=yes)
+                    return said + " | " + go(agent, d["task"] + " You did not order yet. Order now, or say with hand_to_owner why this person may not order.")
             if agent != "research":
                 return go(agent, d["task"])
             if s.st.fact(f"researched:{p}") and (at := self.store.get(f"read_at:{s.run}", p)) and when(s.st.now) - when(at) < dt.timedelta(hours=s.st.limit("record_max_age_hours", 12)):
