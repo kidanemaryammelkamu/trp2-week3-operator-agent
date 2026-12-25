@@ -30,7 +30,7 @@ DATES = re.compile(r"\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:?\
                    r"|\b\d+(?:\s|-)?(?:minutes?|mins?|hours?)\b|\butc[+-]\d+", re.I)
 SURE = re.compile(r"\bguarantee|\bbug[- ]free|\bnever fails?\b|\brisk[- ]free|\b100\s?%|\bzero (?:bugs|errors)", re.I)
 NOT = re.compile(r"\b(?:not|no|never|cannot|can't|won't|don't|doesn't|isn't|without|nobody|instead of|rather than)\b[^.!?]{0,50}$", re.I)
-BOOKED = re.compile(r"\b(?:booked|call is confirmed|confirmed (?:for|your call|the call)|is (?:set|scheduled) for)\b", re.I)
+BOOKED = re.compile(r"\b(?:booked|call is confirmed|confirmed (?:for|your call|the call)|is (?:set|scheduled) for|put you down|you(?:'re| are) down for)\b", re.I)
 UNBOOKED = re.compile(r"\b(?:call|time|slot|booking|meeting)\b[^.?!\n]{0,60}\b(?:is|was|has been|are|have)\b[^.?!\n]{0,20}\b(?:cancell?ed|released|free again|moved|rescheduled)\b", re.I)
 ASKS_YES = re.compile(r"\bbefore (?:i|we) (?:can )?(?:place|make|submit|send) (?:the|your|this) (?:pilot )?order\b|\bplease (?:confirm|reply|agree)\b[^.!?\n]{0,40}\b(?:in writing|written|yes|accept|agree)\b|\b(?:confirm|agree|written yes|sign(?:s|ed)?(?: off)?|approve)\b[^.!\n]{0,90}\b(?:price|order|pilot|usd)\b[^.!\n]{0,60}\?", re.I)
 NAMES_TIME = re.compile(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2} ?(?:am|pm)\b|\b(?:mon|tues|wednes|thurs|fri)day\b|\btomorrow\b", re.I)
@@ -213,6 +213,8 @@ class Policy:
         # what we say happened must be in our ledger (R10)
         mine = lambda tool, *states: [x for x in st.actions(*states, tool=tool) if x["prospect"] == prospect.lower()]  # noqa: E731
         if (m := next((m for m in BOOKED.finditer(a["body"]) if not NOT.search(a["body"][:m.start()])), None)) and not mine("book_call", "done"):
+            if mine("book_call", "sending", "unknown"):
+                return Verdict("never", "R10", f"you write '{m.group(0)}', but the calendar has not answered yet. Write that you have asked for this time and will confirm it as soon as the calendar answers; the booking goes through by itself")
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no call is booked for this prospect. Read the result of book_call: offer the free times, or book first")
         if m := UNBOOKED.search(a["body"]):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but nobody here can cancel or move a call. Use hand_to_owner with the time they want, and write that the owner will confirm it")

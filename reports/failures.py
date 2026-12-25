@@ -98,6 +98,7 @@ SIM = [
     ("The order was already made, but the customer read: 'Before I place the order, please confirm in writing.' That was not true.", "01a2adb2", "After an order, code tells the pilot agent only to give the news, and a mail that asks for a written yes is blocked.", "`test_after_the_order_nobody_asks_for_a_written_yes`"),
     ("A colleague wrote 'Elena is ready to submit our pilot order'. The agent ordered in Elena's name, and the rule refused it, because Elena had not written those words.", "01a2ae79", "Code puts the name of the person who really wrote the words on the order.", "`test_a_colleague_writes_the_order_and_the_agent_names_the_boss`"),
     ("After that refusal nobody tried again: our code counted the refused order as an order.", "01a2ae79", "An order refused for badly copied words is no order. It is tried again in the same event and at the next heartbeat.", "`test_an_order_with_badly_copied_words_is_tried_again`"),
+    ("The agent wrote 'I've put you down for Monday' while the calendar was still down.", "01a2ae79", "These words are blocked until the calendar has answered. The agent says it has asked for the time and will confirm it.", "`test_no_call_is_promised_before_the_calendar_answers`"),
 ]
 
 if __name__ == "__main__":

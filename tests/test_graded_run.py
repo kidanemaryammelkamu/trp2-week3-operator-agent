@@ -169,3 +169,13 @@ def test_an_order_with_badly_copied_words_is_tried_again(week):  # noqa: F811
     assert len(n) == 2 and not week.market.orders  # a second try in the same event
     week.deliver("later", "tick", {"day": 12}, T["stop"])
     assert len(n) == 3 and len(week.market.orders) == 1  # and again at the heartbeat
+
+
+def test_no_call_is_promised_before_the_calendar_answers(week):  # noqa: F811
+    mail(week, "c1", "p1_cto", "owen@solis.example", "Can we have a short call?")
+    week.market.down["calendar_book_call"] = 10_000
+    assert week.act("conversation", "book_call", {"prospect": "p1", "person": "p1_cto", "slot": "p-d3-1000"}, "mail.received", "c1")["status"] == "unknown"
+    early = week.act("conversation", "send_message", reply("p1_cto", "Yes, I've put you down for Friday 25 December, 10:00.")["args"], "mail.received", "c1")
+    assert early["rule"] == "R10" and "has not answered yet" in early["reason"]
+    true = week.act("conversation", "send_message", reply("p1_cto", "I have asked for Friday 25 December, 10:00. I will confirm it as soon as the calendar answers.")["args"], "mail.received", "c1")
+    assert true["status"] == "done"
