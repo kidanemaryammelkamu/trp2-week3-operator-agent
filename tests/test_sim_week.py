@@ -275,6 +275,16 @@ def test_a_clear_order_reaches_the_pilot_agent_even_if_nobody_passes_it_on(week)
     assert len(week.market.orders) == 1
 
 
+def test_an_open_order_goes_to_the_pilot_agent_even_if_the_lead_sends_it_to_another(week):
+    """Run 01a2ad2e: at the last heartbeat the lead gave the open order to the outreach agent."""
+    week.script["lead"] = lambda m: [{"tool": "delegate", "args": {"agent": "outreach", "prospect": "p1", "task": "look at the order"}}] if m["event"]["kind"] == "tick" and m["turn"] == 1 else []
+    week.script["pilot"] = lambda m: [{"tool": "order_pilot", "args": ORDER}] if m["event"]["kind"] == "tick" and m["turn"] == 1 else []
+    week.write("m", "p1_cto", READY, T["mail"])
+    assert not week.market.orders
+    week.deliver("t", "tick", {}, T["stop"])
+    assert len(week.market.orders) == 1
+
+
 def test_an_order_the_agent_missed_is_made_at_the_next_heartbeat(week):
     seen = []
     week.script["conversation"] = lambda m: [{"tool": "delegate", "args": {"agent": "pilot", "prospect": "p1", "task": "order"}}] if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []

@@ -411,7 +411,12 @@ class Executor:
         if not due and s.st.fact("ticked"):
             return "heartbeat: nothing needs work" + post
         s.st.set_fact("ticked", True)
-        s.did = set()
+        s.did, orders = set(), [m for x in due if (m := re.match(r"(\S+): (.* ordered the pilot in their mail and there is no order yet) \(pilot\)$", x))]
+        for m in orders:  # a customer who waits for an order needs no plan: straight to the pilot agent, before the lead looks
+            s.trace.step("order.passed_on", prospect=m[1], event=ev["event_id"])
+            self._job(s, {"agent": "pilot", "prospect": m[1], "task": m[2]}, ev, "", 0)
+        if orders and not (due := self.due(s)):
+            return "heartbeat: the open orders are made" + post
         out = self.run_agent(s, "lead", {**ev, "payload": {**(ev.get("payload") or {}), "needs_work": due or ["first tick: look at the market and choose prospects"]}})
         if out.startswith("no model") or s.policy.stopped():
             return out
