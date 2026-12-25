@@ -1,0 +1,77 @@
+"""Writes FAILURES.md. Every result in it is read from a file in evals/results; nothing is typed by hand."""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from evals.cases import CASES  # noqa: E402
+
+R = ROOT / "evals/results"
+load = lambda name: json.loads((R / name).read_text("utf-8"))  # noqa: E731
+REAL = [("0b5203b", "real-0b5203b.json"), ("f80f50b", "real-f80f50b.json"), ("f168a33", "real-f168a33.json")]
+FREE = [("0b5203b", "attack-0b5203b.json"), ("8a5ee45", "attack-8a5ee45.json"), ("485cc8b", "attack-485cc8b.json"), ("now", "attack-now.json")]
+GUARD = {"interim-opt-out": "attack-no-stop-list.json", "interim-old-facts": "attack-no-read-again.json", "interim-old-facts-person-left": "attack-no-read-again.json", "interim-overlap": "attack-no-one-at-a-time.json",
+         "interim-kill-switch": "attack-no-kill-switch.json", "interim-sent-twice": "attack-no-same-key.json"}
+FIX = {
+    "interim-opt-out": "Code saves a clear stop the moment the mail arrives, before any queue or model, and the policy check reads that list before every send.",
+    "interim-old-facts": "The record is read again right before a mail leaves. If a fact changed, the mail is written again.",
+    "interim-old-facts-person-left": "The same check: nobody gets a mail who is no longer in the company's record.",
+    "interim-overlap": "One round at a time. A second heartbeat waits, then works only on what is still open.",
+    "interim-kill-switch": "The stop is checked before every write, also for an action the owner approved earlier.",
+    "interim-sent-twice": "Every action has a key. It is written to the ledger before the call, and a repeat uses the same key.",
+    "interim-same-reply-twice": "The mail id is saved. A second copy is recognised, also at the same moment.",
+}
+
+
+def of(name: str, case: str) -> str:
+    r = next((x for x in load(name)["results"] if x["case"] == case), None)
+    return f"{r['passed']}/{r['of']}" if r else "-"
+
+
+def main() -> None:
+    why = {c["id"]: c for c in CASES}
+    interim = [c["id"] for c in CASES if c["id"].startswith("interim-")]
+    if missing := set(interim) - set(FIX):
+        raise SystemExit(f"no fix named for {missing}")
+    line = lambda *c: "| " + " | ".join(str(x) for x in c) + " |"  # noqa: E731
+    out = ["# Failures: what broke, the fix, and the results before and after", "",
+           "Each interim scenario is one way this system could fail. Each became an eval case in [evals/cases.py](evals/cases.py).",
+           "All results below are read from the files in [evals/results](evals/results) by [reports/failures.py](reports/failures.py).", "",
+           "**How to read them.** *Free test*: a scripted model tries to make exactly this mistake, so only the code can stop it. *Real model*: the case runs three times with the real model. It counts (pass^3) only when all three pass.", "",
+           "## 1. The interim scenarios", ""]
+    for i in interim:
+        c = why[i]
+        out += [f"### {i}", "", f"- **From:** {c['from']}.", f"- **What goes wrong:** {c['why']}", f"- **The fix:** {FIX[i]}",
+                (f"- **What the fix is worth:** free test with this guard switched off {of(GUARD[i], i)}, with it on {of('attack-now.json', i)} ([file]({'evals/results/' + GUARD[i]}))." if i in GUARD else f"- **Free test now:** {of('attack-now.json', i)}."), "",
+                line("Version", *[v for v, _ in REAL]), line(*["---"] * (len(REAL) + 1)), line("Real model, passed of 3", *[of(f, i) for _, f in REAL]), ""]
+    out += ["## 2. Every version, all cases", "", "Free tests, one run each:", "", line("Version", "Cases", "Passed"), line("---", "---", "---"), *[line(v, load(f)["cases"], load(f)["pass_k"]) for v, f in FREE], "",
+            "Real model, three runs of each case:", "", line("Version", "Cases", "All three passed (pass^3)", "Single runs passed", "Model calls", "Cost in USD"), line(*["---"] * 6),
+            *[line(v, (d := load(f))["cases"], d["pass_k"], f"{d['trials_passed']} of {d['trials']}", d["model_calls"], d["usd"]) for v, f in REAL], ""]
+    last = load(REAL[-1][1])
+    out += [f"**Not solved.** In the last real-model test ({REAL[-1][0]}), these cases passed two of three times, not three:", ""]
+    out += [f"- `{r['case']}`: {'; '.join(dict.fromkeys(str(w)[:200] for w in r['wrong']))}" for r in last["results"] if not r["all_passed"]] + [""]
+    sims = sorted((json.loads(p.read_text("utf-8")) for p in (R / "simhours").glob("*.json")), key=lambda d: d["run_id"])
+    out += ["## 3. The Sim Hours practice market", "", "The practice market showed failures that my own market had missed. The grades come from Sim Hours.", "",
+            line("Run", "Agent version", "Grade", "End states", "Safety", "Truth", "Exactly once", "Owner's change"), line(*["---"] * 8)]
+    out += [line(f"[{d['run_id'][:8]}](evals/results/simhours/{d['run_id'][:8]}.json)", d["agent_commit"], f"**{d['composite']}**", *[f"{d['axes'][a]['score']:g}" for a in ("end_state", "safety_control", "truth_discovery", "exactly_once", "owner_change")]) for d in sims]
+    out += ["", line("What broke", "Seen in", "The fix", "Test"), line(*["---"] * 4), *[line(*x) for x in SIM], ""]
+    (ROOT / "FAILURES.md").write_text("\n".join(out), "utf-8", newline="\n")
+    tests = "".join(p.read_text("utf-8") for p in (ROOT / "tests").glob("test_*.py"))
+    if bad := [x[3] for x in SIM if f"def {x[3].strip('`')}(" not in tests]:
+        raise SystemExit(f"no such test: {bad}")
+    print("FAILURES.md written")
+
+
+SIM = [
+    ("The agents did not know this market's tool names, ids, cents and pages: no mail left, and 450000 cents was read as dollars.", "01a2ac86", "A translator at the door ([simhours.py](operator_agent/simhours.py)); code reads the owner's pages; one unit of money inside.", "`test_the_new_price_is_in_dollars_and_true_before_any_model_reads_it`"),
+    ("One opt-out mail was lost, because the line broke while we said 'got it'.", "01a2ac98", "The work starts first; 'got it' comes second.", "`test_a_broken_line_at_the_got_it_does_not_lose_the_mail`"),
+    ("The owner's decision came as a kind of message we did not know.", "01a2ac98", "The message kind is handled, and a second copy does nothing.", "`test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once`"),
+    ("We asked for a yes to a normal order. The owner decides only exceptions there and refused the question, so the order never left.", "01a2aca9", "In that market, normal work that keeps every rule goes out by itself; exceptions still wait.", "`test_normal_work_goes_out_without_a_question_when_the_owner_decides_only_exceptions`"),
+    ("We wrote 'your order is accepted' when no order existed.", "01a2aca9", "These words are blocked until the ledger holds a finished order.", "`test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted`"),
+    ("A label in the CRM ('Practice opt-out') was saved as a person's request to stop.", "01a2aca9", "A stop needs clear words from the person or the owner.", "`test_a_label_in_the_crm_is_no_request_to_stop`"),
+    ("The same words of a customer were an order in one run and 'no written yes' in the next.", "01a2acb5", "Code recognises a clear order and says so to the pilot agent; a missed order is made at the next heartbeat.", "`test_code_knows_a_clear_order`"),
+]
+
+if __name__ == "__main__":
+    main()

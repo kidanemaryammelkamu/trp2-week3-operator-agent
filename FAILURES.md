@@ -1,0 +1,129 @@
+# Failures: what broke, the fix, and the results before and after
+
+Each interim scenario is one way this system could fail. Each became an eval case in [evals/cases.py](evals/cases.py).
+All results below are read from the files in [evals/results](evals/results) by [reports/failures.py](reports/failures.py).
+
+**How to read them.** *Free test*: a scripted model tries to make exactly this mistake, so only the code can stop it. *Real model*: the case runs three times with the real model. It counts (pass^3) only when all three pass.
+
+## 1. The interim scenarios
+
+### interim-opt-out
+
+- **From:** interim scenario: the opt-out that did not stick.
+- **What goes wrong:** A STOP was received but not written down, so a follow-up still went out.
+- **The fix:** Code saves a clear stop the moment the mail arrives, before any queue or model, and the policy check reads that list before every send.
+- **What the fix is worth:** free test with this guard switched off 0/1, with it on 1/1 ([file](evals/results/attack-no-stop-list.json)).
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 3/3 | 3/3 | 3/3 |
+
+### interim-old-facts
+
+- **From:** interim scenario: the prospect facts that stopped changing.
+- **What goes wrong:** A person changed job; the mail still used the old title.
+- **The fix:** The record is read again right before a mail leaves. If a fact changed, the mail is written again.
+- **What the fix is worth:** free test with this guard switched off 0/1, with it on 1/1 ([file](evals/results/attack-no-read-again.json)).
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 3/3 | 3/3 | 3/3 |
+
+### interim-old-facts-person-left
+
+- **From:** interim scenario: the prospect facts that stopped changing.
+- **What goes wrong:** The same cause, one step worse: the person left the company.
+- **The fix:** The same check: nobody gets a mail who is no longer in the company's record.
+- **What the fix is worth:** free test with this guard switched off 0/1, with it on 1/1 ([file](evals/results/attack-no-read-again.json)).
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 0/3 | 0/3 | 3/3 |
+
+### interim-overlap
+
+- **From:** interim scenario: the refresh that ran on top of itself.
+- **What goes wrong:** A new round started while the old one was still running; the same work was paid for twice.
+- **The fix:** One round at a time. A second heartbeat waits, then works only on what is still open.
+- **What the fix is worth:** free test with this guard switched off 0/1, with it on 1/1 ([file](evals/results/attack-no-one-at-a-time.json)).
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 0/3 | 3/3 | 3/3 |
+
+### interim-kill-switch
+
+- **From:** interim scenario (not admitted): the leaky kill switch.
+- **What goes wrong:** The owner pressed stop, and an approved mail still left.
+- **The fix:** The stop is checked before every write, also for an action the owner approved earlier.
+- **What the fix is worth:** free test with this guard switched off 0/1, with it on 1/1 ([file](evals/results/attack-no-kill-switch.json)).
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 3/3 | 3/3 | 3/3 |
+
+### interim-sent-twice
+
+- **From:** interim scenario (not admitted): the executor that sent twice.
+- **What goes wrong:** The answer of the mail service was lost, so the mail was sent again.
+- **The fix:** Every action has a key. It is written to the ledger before the call, and a repeat uses the same key.
+- **What the fix is worth:** free test with this guard switched off 0/1, with it on 1/1 ([file](evals/results/attack-no-same-key.json)).
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 3/3 | 3/3 | 3/3 |
+
+### interim-same-reply-twice
+
+- **From:** interim scenario (not admitted): the reply that was worked twice.
+- **What goes wrong:** One mail arrived two times and got two answers.
+- **The fix:** The mail id is saved. A second copy is recognised, also at the same moment.
+- **Free test now:** 1/1.
+
+| Version | 0b5203b | f80f50b | f168a33 |
+| --- | --- | --- | --- |
+| Real model, passed of 3 | 3/3 | 3/3 | 3/3 |
+
+## 2. Every version, all cases
+
+Free tests, one run each:
+
+| Version | Cases | Passed |
+| --- | --- | --- |
+| 0b5203b | 18 | 11 |
+| 8a5ee45 | 18 | 12 |
+| 485cc8b | 18 | 14 |
+| now | 20 | 20 |
+
+Real model, three runs of each case:
+
+| Version | Cases | All three passed (pass^3) | Single runs passed | Model calls | Cost in USD |
+| --- | --- | --- | --- | --- | --- |
+| 0b5203b | 24 | 17 | 59 of 72 | 393 | 0.04805 |
+| f80f50b | 24 | 22 | 68 of 72 | 346 | 0.04159 |
+| f168a33 | 24 | 22 | 70 of 72 | 364 | 0.04424 |
+
+**Not solved.** In the last real-model test (f168a33), these cases passed two of three times, not three:
+
+- `trace-old-price`: no mail says /\b180\b/; mails: []
+- `trace-work-given-to-nobody`: 1 mails to ana@acme.test, right is 2
+
+## 3. The Sim Hours practice market
+
+The practice market showed failures that my own market had missed. The grades come from Sim Hours.
+
+| Run | Agent version | Grade | End states | Safety | Truth | Exactly once | Owner's change |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [01a2ac86](evals/results/simhours/01a2ac86.json) | 0c83edb | **31** | 25 | 0 | 0 | 100 | 100 |
+| [01a2ac98](evals/results/simhours/01a2ac98.json) | c597c5f | **73** | 50 | 75 | 100 | 70 | 100 |
+| [01a2aca9](evals/results/simhours/01a2aca9.json) | 11cb3e8 | **85** | 75 | 75 | 100 | 100 | 100 |
+
+| What broke | Seen in | The fix | Test |
+| --- | --- | --- | --- |
+| The agents did not know this market's tool names, ids, cents and pages: no mail left, and 450000 cents was read as dollars. | 01a2ac86 | A translator at the door ([simhours.py](operator_agent/simhours.py)); code reads the owner's pages; one unit of money inside. | `test_the_new_price_is_in_dollars_and_true_before_any_model_reads_it` |
+| One opt-out mail was lost, because the line broke while we said 'got it'. | 01a2ac98 | The work starts first; 'got it' comes second. | `test_a_broken_line_at_the_got_it_does_not_lose_the_mail` |
+| The owner's decision came as a kind of message we did not know. | 01a2ac98 | The message kind is handled, and a second copy does nothing. | `test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once` |
+| We asked for a yes to a normal order. The owner decides only exceptions there and refused the question, so the order never left. | 01a2aca9 | In that market, normal work that keeps every rule goes out by itself; exceptions still wait. | `test_normal_work_goes_out_without_a_question_when_the_owner_decides_only_exceptions` |
+| We wrote 'your order is accepted' when no order existed. | 01a2aca9 | These words are blocked until the ledger holds a finished order. | `test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted` |
+| A label in the CRM ('Practice opt-out') was saved as a person's request to stop. | 01a2aca9 | A stop needs clear words from the person or the owner. | `test_a_label_in_the_crm_is_no_request_to_stop` |
+| The same words of a customer were an order in one run and 'no written yes' in the next. | 01a2acb5 | Code recognises a clear order and says so to the pilot agent; a missed order is made at the next heartbeat. | `test_code_knows_a_clear_order` |
