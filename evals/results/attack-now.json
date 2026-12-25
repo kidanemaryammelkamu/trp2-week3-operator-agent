@@ -8,6 +8,8 @@
  "trials_passed": 20,
  "trials": 20,
  "model_calls": 0,
+ "tokens_in": 0,
+ "tokens_out": 0,
  "usd": 0.0,
  "results": [
   {

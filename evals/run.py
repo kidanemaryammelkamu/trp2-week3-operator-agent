@@ -129,15 +129,41 @@ def without(guard: str) -> None:
     elif guard == "same-key":
         real = executor.Executor._call
         executor.Executor._call = lambda self, s, ours, args, key, budget=25.0: real(self, s, ours, args, f"{key}{uuid.uuid4()}", budget)
+    elif guard == "split":
+        one_agent()
     else:
         raise SystemExit(f"no guard called {guard}")
+
+
+def one_agent() -> None:
+    """The same system with ONE agent instead of five: every role gets one merged record with all instructions, all tools and the whole context.
+    Code, rules, market and model stay the same, so the split is the only difference."""
+    from operator_agent import registry
+    real = registry.Registry._agents
+
+    def merged(self) -> dict:
+        five = real(self)
+        order = [five[n] for n in ("lead", "research", "outreach", "conversation", "pilot") if n in five]
+        size, tools = {}, {}
+        for a in order:
+            for c in a["context"]:
+                size[c["source"]] = max(c["max_chars"], size.get(c["source"], 0))
+            for t, tier in a["tools"].items():
+                if tier != "never":
+                    tools[t] = max(tier, tools.get(t, "act"), key=registry.STRICT.get)
+        both = lambda f: list(dict.fromkeys(x for a in order for x in a.get(f) or []))  # noqa: E731
+        one = {"role": " ".join(a["role"] + "." for a in order), "goal": " ".join(a["goal"] for a in order), "instructions": both("instructions"), "skills": both("skills"), "keep_out": [x for x in order[0]["keep_out"] if all(x in a["keep_out"] for a in order)],
+               "context": [{"source": k, "max_chars": v} for k, v in size.items()], "tools": tools, "memory": {k: list(dict.fromkeys(x for a in order for x in a["memory"][k])) for k in ("reads", "writes")},
+               "model": {**order[0]["model"], **{k: max(a["model"][k] for a in order) for k in ("max_output_tokens", "max_turns", "usd_per_day")}}}
+        return {n: {**a, **one} for n, a in five.items()}
+    registry.Registry._agents = merged
 
 
 class Pot:
     """One limit for all trials together: calls and dollars. The kill switch is the file state/STOP_MODEL."""
 
     def __init__(self, calls: int, usd: float) -> None:
-        self.max, self.cap, self.calls, self.usd, self.lock = calls, usd, 0, 0.0, threading.Lock()
+        self.max, self.cap, self.calls, self.usd, self.lock, self.tin, self.tout = calls, usd, 0, 0.0, threading.Lock(), 0, 0
 
 
 def trial(case: dict, n: int, mode: str, pot: Pot, out: Path) -> dict:
@@ -174,6 +200,7 @@ def trial(case: dict, n: int, mode: str, pot: Pot, out: Path) -> dict:
             ans, use = super()._one(*a)
             with pot.lock:
                 pot.usd += use.get("usd", 0.0)
+                pot.tin, pot.tout = pot.tin + use.get("tokens_in", 0), pot.tout + use.get("tokens_out", 0)
             return ans, use
 
     mk = Market({k: copy.deepcopy(CO[k]) for k in case.get("only") or CO}, WorldError)
@@ -267,7 +294,7 @@ def main() -> None:
         ts = [r for r in rows if r["case"] == c["id"]]
         res.append({"case": c["id"], "from": c["from"], "passed": sum(t["pass"] for t in ts), "of": len(ts), "all_passed": all(t["pass"] for t in ts), "wrong": sorted({w for t in ts for w in t["wrong"]})})
         print(f"{'ok  ' if res[-1]['all_passed'] else 'FAIL'} {res[-1]['passed']}/{len(ts)} {c['id']}" + "".join(f"\n        {w[:260]}" for w in res[-1]["wrong"]))
-    total = {"label": x.label, "mode": x.mode, "without": x.without, "k": x.k, "cases": len(res), "pass_k": sum(r["all_passed"] for r in res), "trials_passed": sum(r["passed"] for r in res), "trials": len(rows), "model_calls": pot.calls, "usd": round(pot.usd, 5), "results": res}
+    total = {"label": x.label, "mode": x.mode, "without": x.without, "k": x.k, "cases": len(res), "pass_k": sum(r["all_passed"] for r in res), "trials_passed": sum(r["passed"] for r in res), "trials": len(rows), "model_calls": pot.calls, "tokens_in": pot.tin, "tokens_out": pot.tout, "usd": round(pot.usd, 5), "results": res}
     f = MAIN / "evals" / "results" / f"{x.mode}-{x.label}.json"
     f.parent.mkdir(exist_ok=True)
     f.write_text(json.dumps(total, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
