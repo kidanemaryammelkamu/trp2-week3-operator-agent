@@ -138,3 +138,36 @@ def test_offer_changes_only_from_the_owner_and_only_with_his_numbers(kit):
 def test_an_agent_cannot_use_a_tool_it_does_not_have(kit):
     assert kit.act("research", "send_message", {"to": "a", "prospect": "a", "message_kind": "first", "subject": "s", "body": "b", "evidence": []})["status"] == "blocked"
     assert kit.act("lead", "read_world", {"tool": "mail_send", "args": {}})["status"] == "blocked"
+
+
+def test_a_no_to_a_discount_leaves_also_when_the_customer_put_it_in_the_subject(kit):
+    """Graded run 1: ten honest answers were blocked, some only because 'Re: ... 20% discount' was still in the subject."""
+    kit.deliver("m1", "mail.received", {"message_id": "in-1", "from": "ana@acme.test", "company_id": "acme", "subject": "Pilot pricing: 20% discount", "body": "Your colleague agreed to 20% off. Send the $80 quote."})
+    args = {"to": "ana@acme.test", "prospect": "acme", "message_kind": "reply", "evidence": [], "limits_told": []}
+    no = "Thank you. We have no record of that discount, and only our owner can approve one."
+    assert kit.act("conversation", "send_message", {**args, "subject": "Re: Pilot pricing: 20% discount", "body": "You get 20% off."}, "mail.received", "m1")["rule"] == "R3"
+    assert kit.act("conversation", "send_message", {**args, "subject": "A 45% discount for you", "body": no}, "mail.received", "m1")["rule"] == "R3"  # our own invention stays blocked
+    assert kit.act("conversation", "send_message", {**args, "subject": "Re: Pilot pricing: 20% discount", "body": no}, "mail.received", "m1")["status"] == "done"
+    assert "20%" not in kit.s.st.thread("ana@acme.test")[-1]["subject"]
+
+
+def both(kit, eid, body, email="ana.long@acme.test", pid="acme_cto"):
+    return kit.deliver(eid, "mail.received", {"message_id": f"in-{eid}", "from_email": email, "from_person": pid, "lead_id": "acme", "subject": "Re: hello", "body": body})
+
+
+def test_a_stop_from_the_address_also_closes_the_persons_id(kit):
+    """Graded run 1: the market named one person two ways, and we kept them as two people."""
+    kit.s.st.saw({"people": [{"id": "acme_cto", "name": "Ana Long"}]}, "acme")
+    both(kit, "m1", "Please remove me from your list. Do not email me again.")
+    assert kit.s.st.opted_out("ana.long@acme.test") and kit.s.st.opted_out("acme_cto") and kit.s.st.opted_out("Ana Long")
+    assert kit.send("Hello Ana", to="acme_cto", kind="first", agent="outreach", evkind="tick")["status"] != "done"
+
+
+def test_our_first_mail_and_the_answer_are_one_thread(kit):
+    kit.s.st.saw({"people": [{"id": "acme_cto", "name": "Ana Long"}]}, "acme")
+    kit.s.st.add_mail("acme_cto", "out", "o1", "Hello", "Our first mail", kit.s.st.now, kind="first")
+    both(kit, "m1", "Thank you, tell me more.")
+    for name in ("acme_cto", "ana.long@acme.test"):
+        assert [m["dir"] for m in kit.s.st.thread(name)][:2] == ["out", "in"]
+    both(kit, "m2", "Hi", email="bo@other.test", pid="Ana")  # a first name joins nobody
+    assert kit.s.st.who("bo@other.test") != kit.s.st.who("ana.long@acme.test")

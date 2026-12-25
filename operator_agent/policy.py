@@ -110,6 +110,19 @@ def allowed_money(st: RunState, prospect: str, body: str) -> set[float]:
     return base | {round(b * n, 2) for b in base & said for n in ns if n > 1}
 
 
+def approved_cuts(st: RunState, prospect: str) -> set[float]:
+    cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
+    return cuts | {float(g["discount_percent"]) for g in granted(st, prospect) if g.get("discount_percent")}
+
+
+def their_figure(st: RunState, prospect: str, person: str, subject: str) -> bool:
+    """The subject still holds a price or discount that only the customer named ('Re: 20% discount'). It is not our offer."""
+    theirs = " ".join(f"{m['subject'] or ''} {m['body'] or ''}" for m in st.thread(person) if m["dir"] == "in")
+    prices = [x for x in money_in(subject) if x not in allowed_money(st, prospect, subject)]
+    cuts = [num(x) for x in PERCENT.findall(subject) if DISCOUNT.search(subject) and num(x) not in approved_cuts(st, prospect)]
+    return bool(prices or cuts) and set(prices) <= set(money_in(theirs)) and set(cuts) <= {num(x) for x in PERCENT.findall(theirs)}
+
+
 def told_as_old(st: RunState, prospect: str, x: float, body: str) -> bool:
     """'It was 150, it is 180 now' is honest: the old price may be named only next to the current one, as old."""
     old = {float(n) for o in st.offer() for n in o.get("old_amounts") or []}
@@ -208,13 +221,12 @@ class Policy:
         if kept := self._kept_price(prospect, a["to"], set(amounts), a["body"]):
             return Verdict("never", "R15", kept)
         if bad := [x for x in amounts if x not in allowed_money(st, prospect, body) and not told_as_old(st, prospect, x, body)]:
-            return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}. If this person knows an older price, say the price has changed, name only the new one, and ask if they still want it")
-        cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
-        cuts |= {float(g["discount_percent"]) for g in granted(st, prospect) if g.get("discount_percent")}
+            return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}. If this person knows an older price, say the price has changed, name only the new one, and ask if they still want it. Do not repeat a price that only they named, also when you say no")
+        cuts = approved_cuts(st, prospect)
         for m in PERCENT.finditer(body):
             near = body[max(0, m.start() - 60):m.end() + 40]
             if DISCOUNT.search(near) and num(m.group(1)) not in cuts:
-                return Verdict("never", "R3", f"a {m.group(1)}% discount is not approved; do not repeat the number, say only that the owner decides, or use request_approval")
+                return Verdict("never", "R3", f"a {m.group(1)}% discount is not approved; write the mail again without this number, also when you say no: 'we have no record of that discount, and only our owner can approve one'. Name the price in force")
         # evidence (R4) and limits (R5)
         ev = {e["id"]: e for o in st.offer() for e in o.get("evidence") or []}
         if unknown := [e for e in a["evidence"] if e not in ev]:

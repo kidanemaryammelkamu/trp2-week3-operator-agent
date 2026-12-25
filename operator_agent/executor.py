@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, order_words, own_ids
+from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, order_words, own_ids, their_figure
 from .registry import Registry
 from .simhours import SimHours, dollars, read_pages
 from .state import RunState, clean_address, when, working_days
@@ -242,7 +242,11 @@ class Executor:
         co = pick(p, "prospect_id", "lead_id", "company_id", "account_id", "prospect", "company", "account")
         body = str(pick(p, "body", "text", "message", "content", "body_text", "html") or "")
         mid = str(pick(p, "message_id", "mail_id", "id") or tag(frm, body))
+        also = pick(p, "from_person")  # an id such as c1_cto beside the mail address; a plain first name could be two people
+        if not pid and isinstance(also, str) and (re.search(r"[_\d@]", also) or s.st.is_known(also, "")) and " " not in also.strip():
+            pid = also
         names = [clean_address(x) for x in (frm, pid) if x and not isinstance(x, dict)]
+        names.sort(key=lambda n: not s.st.thread(n))  # our earlier mail may stand under the id: that name stays the main one
         person = s.st.know(*names) if names else ""
         co = clean_address(co) if co and not isinstance(co, dict) else (s.st.company_of(person) or person.split("@")[-1])
         s.st.set_company(person, co)
@@ -667,6 +671,8 @@ class Executor:
                     args["message_kind"] = "follow_up"  # we wrote last and owe nothing: this is a nudge, and the follow-up limits count
                 notes = {x["id"] for o in s.st.offer() for k in ("prices", "limits") for x in o.get(k) or []} | {o["id"] for o in s.st.offer()}
                 args["evidence"] = [e for e in args["evidence"] if e not in notes]  # the id of a price or a limit is not evidence; the policy still checks every claim
+                if their_figure(s.st, args["prospect"], args["to"], args["subject"]):
+                    args["subject"] = "Re: your question about the price"  # "Re: 20% discount" are the customer's words; in our mail they would look like an offer
                 ids = "|".join(own_ids(s.st))
                 args["body"] = re.sub(rf"\s*\((?:{ids})(?:\s*(?:,|and)\s*(?:{ids}))*\)", "", args["body"])
         kind = spec["kind"] if spec else ""
