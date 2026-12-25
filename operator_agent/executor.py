@@ -646,6 +646,10 @@ class Executor:
             "request_approval": lambda: f"ask:{p}:{a.get('discount_percent') or a.get('amount') or tag(a.get('what'))}",
             "ask_owner_team": lambda: f"question:{a.get('person', '')}:{tag(str(a.get('question')).lower().strip())}",
         }.get(tool, lambda: f"{tool}:{p}:{eid}")()
+        if name.startswith("reply:") and ev["kind"] == "mail.received":  # we answered the mail, then the order was made: that news is a second mail, not a copy of the first
+            order = next((x for x in s.st.actions("done", tool="order_pilot") if x["prospect"] == p and x["event"] == ev["event_id"]), None)
+            if order and any(x["key"] == f"{s.run}/{name}" and x["seq"] < order["seq"] for x in s.st.actions("done", tool="send_message")):
+                name += ":order"
         return f"{s.run}/{name}"
 
     def act(self, s: Session, agent: str, tool: str, args: dict, ev: dict, approved: bool = False, key: str = "") -> dict:
@@ -683,6 +687,7 @@ class Executor:
         with s.lock("key:" + key):
             old = next(iter(self.store.rows("SELECT * FROM actions WHERE key=?", (key,))), None)
             if old and old["state"] == "done":
+                s.trace.step("action.same", agent=agent, tool=tool, key=key, event=ev["event_id"])
                 return {"status": "done_before", "reason": "this exact action already happened once; it is not repeated", "result": json.loads(old["result"] or "null")}
             if old and old["state"] == "refused" and not (old["rule"] == "R7" and args.get("body") and args["body"] != json.loads(old["args"]).get("body")):
                 return {"status": "refused", "reason": old["reason"]}

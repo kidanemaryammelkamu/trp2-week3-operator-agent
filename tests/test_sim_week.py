@@ -279,6 +279,16 @@ def test_a_clear_order_reaches_the_pilot_agent_even_if_nobody_passes_it_on(week)
     assert len(week.market.orders) == 1
 
 
+def test_the_customer_hears_that_the_order_exists_also_after_an_answer_to_the_same_mail(week):
+    """Run 01a2ad3d: the news about the order had the same key as the answer about the call, so it never left."""
+    week.script["conversation"] = lambda m: [reply("p1_cto", "Thanks for the note, a call is a good idea.")] if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []
+    news = reply("p1_cto", "Your Product A pilot is ordered at $4,000.")
+    week.script["pilot"] = lambda m: [{"tool": "order_pilot", "args": ORDER}, news, news] if m["turn"] == 1 else []  # the news twice: it leaves once
+    week.write("m", "p1_cto", READY, T["mail"])
+    mails = [x["payload"]["body"] for x in week.market.sent if x["channel_id"] == "practice_email"]
+    assert len(week.market.orders) == 1 and len(mails) == 2 and "ordered" in mails[1]
+
+
 def test_an_open_order_goes_to_the_pilot_agent_even_if_the_lead_sends_it_to_another(week):
     """Run 01a2ad2e: at the last heartbeat the lead gave the open order to the outreach agent."""
     week.script["lead"] = lambda m: [{"tool": "delegate", "args": {"agent": "outreach", "prospect": "p1", "task": "look at the order"}}] if m["event"]["kind"] == "tick" and m["turn"] == 1 else []
