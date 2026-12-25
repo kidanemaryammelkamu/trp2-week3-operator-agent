@@ -176,6 +176,9 @@ class Executor:
             s.trace.step("owner.standing_yes", **standing)
         o = json.loads(json.dumps(st.owner()))
         team = [{"id": "TEAM", "text": "Ask the owner's people with ask_owner_team: " + "; ".join(f"person={p['person_id']} ({p['name']}, {p['title']})" for p in b["team"]) + ". Hidden rules, discounts, start dates and call times were already asked; the answers are below."}] if b["team"] else []
+        if standing:  # two rules that say the opposite make an agent hesitate: here the owner's own words replace ours
+            now = {"R7": "First messages and posts that keep every rule go out without a question.", "R8": "A pilot order needs the customer's written yes to the current price. An order at the price in force needs no yes from the owner, unless one of the C rules asks for it."}
+            o["rules"] = [{**r, "text": now[r["id"]], "since": st.now, "source": standing["source"]} if r["id"] in now else r for r in o["rules"]]
         keep = [r for r in o["rules"] if not str(r.get("scope", "")).startswith("product:") and r["id"] not in {x["id"] for x in found["rules"]} and r["id"] != "TEAM"]
         o["rules"] = keep + [{"scope": "business", "owner": o["name"], "enforced_by": "instructions", "since": st.now, **r} for r in found["rules"] + team]
         g = o.get("goal") or {}

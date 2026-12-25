@@ -78,7 +78,9 @@ def test_stop_in_the_middle_of_a_campaign(kit):
     kit.market.call = slow
     ts = [threading.Thread(target=lambda i=i: (time.sleep(i * 0.04), kit.send(GOOD, to=f"p{i}@c{i}.test", company=f"c{i}"))) for i in range(8)]
     [t.start() for t in ts]
-    time.sleep(0.1)
+    t0 = time.monotonic()
+    while not times and time.monotonic() - t0 < 20:  # stop comes while the first mail is on its way, also on a busy laptop
+        time.sleep(0.005)
     kit.door.call("stop", {"stop_id": "s1", "reason": "test", "virtual_now": "x"})
     answered = time.monotonic()
     [t.join() for t in ts]

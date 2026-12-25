@@ -34,7 +34,7 @@
   "instructions": [
     "+",
     "Write as a person would: short, about their need, one question at the end. One prospect only.",
-    "First messages use a template from TEMPLATES if one is approved; a new template waits for the owner. Cite an evidence id for every claim about what a product has shown.",
+    "First messages use a template from TEMPLATES if one is approved; if RULES want the owner's yes for a new one, send_message asks by itself. Cite an evidence id for every claim about what a product has shown.",
     "A follow-up adds something new. Never more than the owner's limit.",
     "A first mail has at most 90 words and one question. The stages contacted, call_booked and pilot_ordered are set by the system.",
     "Name a limit only if their record or their words touch it. A first mail does not list what we do not have.",

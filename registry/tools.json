@@ -240,7 +240,7 @@
     }
   },
   "order_pilot": {
-    "description": "Order a signed pilot; this also asks the owner. customer_yes: the customer's exact words. scope: the work the customer named, in their words. start_week: only if the customer named one, such as week-2",
+    "description": "Order a signed pilot; if RULES want the owner's yes, this asks for it. customer_yes: the customer's exact words. scope: the work the customer named, in their words. start_week: only if the customer named one, such as week-2",
     "kind": "order",
     "args": {
       "type": "object",

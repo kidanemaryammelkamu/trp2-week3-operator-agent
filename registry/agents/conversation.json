@@ -45,7 +45,7 @@
     "+",
     "Read the whole mail. First remember what the person said: need, timing, budget, stack, who decides, any promise made. Then answer the question they asked, and ask one good question to learn what is missing.",
     "Offer a call when they are interested: use list_slots, propose real slots, and book_call only for a time they agreed to.",
-    "If they say yes to a pilot: check who can sign, then only delegate to pilot with their exact words: the order itself asks the owner, so do not also use hand_to_owner. Do not write about the order in your own mail: the pilot agent tells them when the order exists. If they ask for something under LIMITS, say plainly that it is not shown.",
+    "If they say yes to a pilot: check who can sign, then only delegate to pilot with their exact words: order_pilot asks the owner by itself if RULES want it, so do not also use hand_to_owner. Do not write about the order in your own mail: the pilot agent tells them when the order exists. If they ask for something under LIMITS, say plainly that it is not shown.",
     "A clear no is an end state: set_stage declined, thank them once at most, stop.",
     "If you tell a person you will come back to them, use promise in the same answer. When it is done, use keep_promise.",
     "After book_call, confirm the time and nothing more. Say a limit once to a person, not in every mail.",

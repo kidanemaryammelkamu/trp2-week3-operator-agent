@@ -272,6 +272,7 @@ def test_an_order_the_agent_missed_is_made_at_the_next_heartbeat(week):
     week.script["conversation"] = lambda m: [{"tool": "delegate", "args": {"agent": "pilot", "prospect": "p1", "task": "order"}}] if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []
     week.script["pilot"] = lambda m: seen.append(m["task"]) or ([{"tool": "order_pilot", "args": ORDER}] if m["event"]["kind"] == "tick" and m["turn"] == 1 else [])
     week.write("m", "p1_cto", READY, T["mail"])
+    assert not [r for r in week.s.st.owner()["rules"] if "waits for the owner" in r["text"]]
     assert "clear order" in seen[0] and READY in seen[0] and not week.market.orders
     week.deliver("t", "tick", {}, T["stop"])
     week.deliver("t2", "tick", {}, T["air"])
