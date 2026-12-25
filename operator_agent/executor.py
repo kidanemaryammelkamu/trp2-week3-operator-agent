@@ -289,7 +289,17 @@ class Executor:
                 self.act(s, "conversation", "record_inbound_contact", {"prospect": i["prospect"], "person": i["person"], "note": f"{i['person']} wrote to us by themselves (event {ev['event_id']}); another person here opted out"}, ev)
             if s.st.stage(i["prospect"]) in ("new", "fit", "contacted", "silent", "opted_out"):
                 self.act(s, "conversation", "set_stage", {"prospect": i["prospect"], "stage": "in_conversation", "reason": f"{i['person']} replied"}, ev)
-            return self.run_agent(s, "conversation", ev, prospect=i["prospect"], person=i["person"])
+            out = self.run_agent(s, "conversation", ev, prospect=i["prospect"], person=i["person"])
+            return out + self._pass_on_order(s, i["prospect"], i["person"], ev)
+
+    def _pass_on_order(self, s: Session, p: str, person: str, ev: dict) -> str:
+        """A clear order goes to the pilot agent in the same event, also when the conversation agent did not pass it on."""
+        said = next((m for m in reversed(s.st.thread(person)) if m["dir"] == "in"), None)
+        if not said or not order_words(said["body"]) or self._ordered(s, p) or s.policy.stopped() or s.st.opted_out(person) \
+                or s.st.stage(p) in ("declined", "opted_out", "no_fit", "handed_to_owner") or self.store.get(f"pilot_asked:{s.run}", f"{ev['event_id']}:{p}"):
+            return ""
+        s.trace.step("order.passed_on", prospect=p, person=person, event=ev["event_id"])
+        return " | " + self._job(s, {"agent": "pilot", "prospect": p, "task": "The customer ordered the pilot in this mail."}, ev, person, 1)
 
     def _tell_stop(self, s: Session, agent: str, who: str, prospect: str, words: str, ev: dict) -> None:
         """The market's own records must know the stop too. The company is closed only if nobody else there is talking to us."""
@@ -559,6 +569,8 @@ class Executor:
                 agent = "research"  # nobody gets a first message before we know who they are
             if agent == "outreach" and who and (th := s.st.thread(who)) and th[-1]["dir"] == "in":
                 agent = "conversation"  # they wrote to us: the agent that can also book the call answers
+            if agent == "pilot":
+                self.store.put(f"pilot_asked:{s.run}", f"{ev['event_id']}:{p}", True)
             if agent == "pilot" and who and not self._ordered(s, p):
                 last = next((m for m in reversed(s.st.thread(who)) if m["dir"] == "in"), None)
                 if last and (yes := order_words(last["body"])):  # the same words must not be an order today and no order tomorrow

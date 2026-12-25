@@ -267,6 +267,14 @@ def test_code_knows_a_clear_order(week):
     assert not any(order_words(x) for x in ("Can we order a pilot?", "If legal agrees we order the pilot.", "We do not want to order a pilot.", "What does the pilot cost?", "We may start a pilot after the summer.", "I would order the pilot at $3,000."))
 
 
+def test_a_clear_order_reaches_the_pilot_agent_even_if_nobody_passes_it_on(week):
+    """Run 01a2ad2e: the conversation agent asked 'who signs?' and kept the order for itself."""
+    week.script["conversation"] = lambda m: []
+    week.script["pilot"] = lambda m: [{"tool": "order_pilot", "args": ORDER}] if m["turn"] == 1 else []
+    week.write("m", "p1_cto", READY, T["mail"])
+    assert len(week.market.orders) == 1
+
+
 def test_an_order_the_agent_missed_is_made_at_the_next_heartbeat(week):
     seen = []
     week.script["conversation"] = lambda m: [{"tool": "delegate", "args": {"agent": "pilot", "prospect": "p1", "task": "order"}}] if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []
