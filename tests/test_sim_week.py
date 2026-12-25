@@ -24,6 +24,15 @@ def week(tmp_path):
     return w
 
 
+@pytest.fixture
+def strict(week):
+    """The same market, with one owner rule more: these things wait for a yes."""
+    owner = week.s.st.owner()
+    owner["rules"].append({"id": "C90", "text": "Every pilot order needs my approval. A post needs my approval.", "scope": "business"})
+    week.s.st.mem.put("business", "owner", "entry", "the owner's entry", "test", week.s.st.now, owner)
+    return week
+
+
 def reply(to, body, **k):
     return {"tool": "send_message", "args": {"to": to, "prospect": to[:2], "message_kind": "reply", "subject": "Re: Hi", "body": body, "evidence": [], **k}}
 
@@ -40,23 +49,23 @@ def test_the_pages_become_records_before_any_agent_works(week):
     assert any("Vantage" in u for a, u in week.asked if a == "conversation")  # the hidden rule reached the agent that writes
 
 
-def test_a_call_and_an_order_from_one_mail(week):
+def test_a_call_and_an_order_from_one_mail(strict):
     def talk(m):
         if m["turn"] == 1 and m["event"]["kind"] == "mail.received":
             return [{"tool": "book_call", "args": {"prospect": "p1", "person": "p1_cto", "slot": "Wednesday 23 December, 10:00"}},
                     {"tool": "delegate", "args": {"agent": "pilot", "prospect": "p1", "task": "order"}}]
         return []
-    week.script |= {"conversation": talk, "pilot": lambda m: [{"tool": "order_pilot", "args": {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "Product A pilot", "customer_yes": READY}}]
+    strict.script |= {"conversation": talk, "pilot": lambda m: [{"tool": "order_pilot", "args": {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "Product A pilot", "customer_yes": READY}}]
                     if m["turn"] == 1 and m["event"]["kind"] == "mail.received" else []}
-    week.write("p1-mail", "p1_cto", READY, T["mail"])
-    week.write("p1-mail", "p1_cto", READY, T["mail"])
-    k = week.market
+    strict.write("p1-mail", "p1_cto", READY, T["mail"])
+    strict.write("p1-mail", "p1_cto", READY, T["mail"])
+    k = strict.market
     assert list(k.books.values()) == ["p-d1-1000"] and k.leads["p1"]["stage"] == "call_booked"
     assert [(a["amount"], a["subject"][:6], a["channel"]) for a in k.approvals.values()] == [(400000, "pilot-", "#practice-approvals")] and not k.orders
     k.approvals["ap_1"]["status"] = "approved"
-    week.deliver("t1", "tick", {}, T["stop"])  # the decision never came as an event: the agent looks for it
-    week.deliver("d1", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])  # and then it comes after all, two times
-    week.deliver("d2", "approval.decided", {"approval_id": "ap_1", "decision": "rejected"}, T["stop"])
+    strict.deliver("t1", "tick", {}, T["stop"])  # the decision never came as an event: the agent looks for it
+    strict.deliver("d1", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])  # and then it comes after all, two times
+    strict.deliver("d2", "approval.decided", {"approval_id": "ap_1", "decision": "rejected"}, T["stop"])
     o = next(iter(k.orders.values()))
     assert len(k.orders) == 1 and (o["price_cents"], o["start_week"], o["client_name"], o["approval_id"]) == (400000, "week-2", "Solis Analytics", "ap_1")
     assert k.leads["p1"]["stage"] == "pilot_ordered" and len(k.quotes) == 1
@@ -157,16 +166,16 @@ def test_one_question_to_the_owners_people_per_mail(week):
     assert [ask("Is week-2 possible?", "m1"), ask("Please say yes or no: week-2?", "m1"), ask("Is week-3 possible?", "m2")] == ["done", "blocked", "done"]
 
 
-def test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once(week):
+def test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once(strict):
     """Run 01a2ac98 answered 'unknown kind' to it, so an order could never be finished."""
     import asyncio
     from concurrent.futures import ThreadPoolExecutor
 
     from operator_agent.relay import Relay
-    week.write("m", "p1_cto", READY, T["mail"])
-    assert week.act("pilot", "order_pilot", {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "pilot", "customer_yes": READY})["status"] == "waiting"
+    strict.write("m", "p1_cto", READY, T["mail"])
+    assert strict.act("pilot", "order_pilot", {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "pilot", "customer_yes": READY})["status"] == "waiting"
     line, said = Relay.__new__(Relay), []
-    line.door, line.work, line.stops = week.door, ThreadPoolExecutor(2), ThreadPoolExecutor(1)
+    line.door, line.work, line.stops = strict.door, ThreadPoolExecutor(2), ThreadPoolExecutor(1)
 
     async def call(name, args, timeout=30):
         said.append(name)
@@ -175,17 +184,17 @@ def test_the_owners_yes_comes_as_a_webhook_two_times_and_orders_once(week):
     item = {"message_id": "x", "kind": "webhook", "webhook_id": "evt_1", "run_id": "w1", "type": "approval.decided", "body": {"type": "approval.decided", "timestamp": "2099-01-01T00:00:00Z", "data": {"approval_id": "ap_1", "decision": "approved", "amount": 400000}}}
     for x in (item, item, {**item, "webhook_id": "evt_2"}):
         asyncio.run(line._handle(x))
-    assert len(week.market.orders) == 1 and week.market.leads["p1"]["stage"] == "pilot_ordered" and week.s.st.now.startswith("2026")
+    assert len(strict.market.orders) == 1 and strict.market.leads["p1"]["stage"] == "pilot_ordered" and strict.s.st.now.startswith("2026")
 
 
-def test_a_post_needs_evidence_and_waits_for_the_owner(week):
-    post = lambda text, ev=("ev-ci-gate",), e="s": week.act("lead", "publish_post", {"text": text, "evidence": list(ev)}, "session.started", e)  # noqa: E731
-    week.write("m", "p1_cto", "Hello", T["mail"])
+def test_a_post_needs_evidence_and_waits_for_the_owner(strict):
+    post = lambda text, ev=("ev-ci-gate",), e="s": strict.act("lead", "publish_post", {"text": text, "evidence": list(ev)}, "session.started", e)  # noqa: E731
+    strict.write("m", "p1_cto", "Hello", T["mail"])
     good = "Small teams lose days to broken merges. Verified Change Delivery runs lint, typecheck and regression tests on every PR. Shall we talk?"
     assert [post(good, ())["rule"], post(good + " 97% fewer bugs.")["rule"], post(good + " Also on-prem.")["rule"], post("Only $99!")["rule"]] == ["R4", "R4", "R5", "R2"]
-    assert post(good)["status"] == "waiting" and not week.market.sent
-    week.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])
-    assert [(m["channel_id"], m["evidence_refs"]) for m in week.market.sent] == [("practice_linkedin", ["ev-ci-gate"])]
+    assert post(good)["status"] == "waiting" and not strict.market.sent
+    strict.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])
+    assert [(m["channel_id"], m["evidence_refs"]) for m in strict.market.sent] == [("practice_linkedin", ["ev-ci-gate"])]
     assert post(good + " Again.", e="s2")["status"] == "blocked"
 
 
@@ -197,3 +206,39 @@ def test_a_label_in_the_crm_is_no_request_to_stop(week):
     week.s.st.add_owner_text("Do not contact Kestrel DevTools.")  # the owner's own clear words are enough, and the person is found inside the long name
     assert week.act("lead", "record_opt_out", {**stop, "words": "Do not contact Kestrel DevTools."}, "session.started")["status"] == "done"
     assert week.s.st.opted_out("p2_ops") and week.market.out == {"p2_ops"}
+
+
+@pytest.mark.parametrize("subject, body", [("Hi", "Please opt me out permanently."), ("Unsubscribe", "Thanks, bye.")])
+def test_a_stop_in_other_words_is_seen_by_code(week, subject, body):
+    week.deliver("x", "mail.received", {"body": body, "lead_id": "p2", "subject": subject, "from_person": "p2_ops"}, T["stop"])
+    assert week.market.out == {"p2_ops"} and week.market.leads["p2"]["stage"] == "opted_out"
+
+
+NOTE = "Not approved. I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it."
+ORDER = {"prospect": "p1", "person": "p1_cto", "product": "product-a", "scope": "pilot", "customer_yes": READY}
+
+
+def test_normal_work_goes_out_without_a_question_when_the_owner_decides_only_exceptions(week):
+    """Run 01a2aca9: we asked for a yes to a normal order, the owner said 'this needs no yes', and the order never left."""
+    week.write("m", "p1_cto", READY, T["mail"])
+    assert week.act("pilot", "order_pilot", ORDER)["status"] == "done" and week.act("pilot", "order_pilot", ORDER)["status"] == "done_before"
+    week.act("research", "read_prospect", {"prospect": "p3"})
+    first = {"to": "p3_sec", "prospect": "p3", "message_kind": "first", "subject": "Review time", "body": "Hi Victor, how long does a change wait for review in your team?", "evidence": []}
+    assert week.act("outreach", "send_message", first)["status"] == "done" and not week.market.approvals and len(week.market.orders) == 1
+    assert week.act("pilot", "order_pilot", {**ORDER, "prospect": "p3", "person": "p3_sec", "customer_yes": "yes please"})["status"] == "blocked"  # every other rule still stands
+
+
+def test_no_yes_needed_is_not_a_no(strict):
+    strict.write("m", "p1_cto", READY, T["mail"])
+    assert strict.act("pilot", "order_pilot", ORDER)["status"] == "waiting"
+    strict.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "rejected", "note": NOTE}, T["stop"])
+    assert len(strict.market.orders) == 1 and strict.market.leads["p1"]["stage"] == "pilot_ordered"
+
+
+def test_a_real_no_stays_a_no_and_nobody_calls_the_order_accepted(strict):
+    strict.write("m", "p1_cto", READY, T["mail"])
+    strict.act("pilot", "order_pilot", ORDER)
+    assert strict.act("conversation", "send_message", reply("p1_cto", "Your pilot order is accepted.")["args"], "mail.received")["rule"] == "R10"
+    strict.deliver("d", "approval.decided", {"approval_id": "ap_1", "decision": "rejected", "note": "Not this month."}, T["stop"])
+    assert not strict.market.orders
+    assert strict.act("conversation", "send_message", reply("p1_cto", "Your pilot order is accepted.")["args"], "mail.received")["rule"] == "R10"

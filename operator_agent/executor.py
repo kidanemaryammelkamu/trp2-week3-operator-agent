@@ -160,6 +160,9 @@ class Executor:
         st, found = s.st, read_pages(b["pages"])
         for text in b["pages"].values():
             st.add_owner_text(text)
+        if standing := getattr(s.world, "standing", None):
+            st.set_fact("only_exceptions", standing)
+            s.trace.step("owner.standing_yes", **standing)
         o = json.loads(json.dumps(st.owner()))
         team = [{"id": "TEAM", "text": "Ask the owner's people with ask_owner_team: " + "; ".join(f"person={p['person_id']} ({p['name']}, {p['title']})" for p in b["team"]) + ". Hidden rules, discounts, start dates and call times were already asked; the answers are below."}] if b["team"] else []
         keep = [r for r in o["rules"] if not str(r.get("scope", "")).startswith("product:") and r["id"] not in {x["id"] for x in found["rules"]} and r["id"] != "TEAM"]
@@ -231,13 +234,14 @@ class Executor:
         new = not any(m["id"] == mid for m in s.st.thread(person))
         if new:
             s.st.add_mail(person, "in", mid, str(pick(p, "subject", "title") or ""), body, ev.get("virtual_now") or s.st.now, reply_to=pick(p, "thread_id", "in_reply_to"))
-        info = {"person": person, "prospect": co, "mail_id": mid, "new": new, "stop": bool(OPT_OUT.search(body)), "injection": INJECTION.findall(body)[:3] if INJECTION.search(body) else []}
+        stop = OPT_OUT.search(body) or re.fullmatch(r"\s*(?:unsubscribe|opt[- ]?out)\W*", str(pick(p, "subject", "title") or ""), re.I)
+        info = {"person": person, "prospect": co, "mail_id": mid, "new": new, "stop": bool(stop), "injection": INJECTION.findall(body)[:3] if INJECTION.search(body) else []}
         if new:
             if not info["injection"]:  # a colleague's address in an honest mail is a person we may write to
                 s.st.saw([{"email": x} for x in re.findall(r"[\w.+-]+@[\w.-]+\w", body)])
             self._drop(s, lambda a: a["person"] == person and a["args"].get("message_kind") in ("first", "follow_up"), f"{person} wrote to us first")
         if new and info["stop"]:
-            s.st.opt_out(person, "person", OPT_OUT.search(body).group(0), f"mail {mid}")
+            s.st.opt_out(person, "person", stop.group(0).strip(), f"mail {mid}")
             self._drop_after_stop(s, person, co, "person")
             s.trace.step("opt_out", person=person, source=mid, by="code, before any model")
         if new and INJECTION.search(body):
@@ -332,8 +336,12 @@ class Executor:
             return f"the owner answered, but this action is no longer needed: {old['reason']}"
         if not row:
             return "an approval we have no open question for; " + self.run_agent(s, "lead", ev)
+        free = not yes and row["tool"] == "order_pilot" and re.search(r"\border\b[^.]*\b(?:does not|doesn't) need (?:my|an) approval", note, re.I)
         with s.lock(row["prospect"]):
-            if not yes:
+            if free:  # 'this needs no yes from me' is not a no: the order goes out, if every other rule allows it
+                res = self.act(s, row["agent"], row["tool"], dict(row["args"]), ev, approved=True, key=row["key"])
+                out = f"the owner says this order needs no approval; {row['tool']}: {res['status']} {res.get('reason', '')}"
+            elif not yes:
                 self._ledger(row["key"], state="refused", reason=f"the owner said no. {note}"[:400])
                 s.trace.step("action.refused", key=row["key"], tool=row["tool"], by="owner", note=note)
                 out = "the owner said no"
@@ -351,7 +359,7 @@ class Executor:
                 out = f"the owner approved; {row['tool']}: {res['status']} {res.get('reason', '')}"
                 if row["tool"] == "publish_post" or res["status"] == "done" and row["tool"] == "send_message":
                     return out
-            who = "pilot" if row["tool"] == "order_pilot" and yes else "outreach" if row["args"].get("message_kind") == "first" else "conversation"
+            who = "pilot" if row["tool"] == "order_pilot" and (yes or free) else "outreach" if row["args"].get("message_kind") == "first" else "conversation"
             return out + "; " + self.run_agent(s, who, ev, prospect=row["prospect"], person=row["person"] or self._person_of(s, row["prospect"]),
                                                task=f"{out}. The action was {row['tool']}: {short(row['args'], 600)}. Do the next right step, if one is needed.")
 

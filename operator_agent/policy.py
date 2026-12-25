@@ -31,15 +31,17 @@ SURE = re.compile(r"\bguarantee|\bbug[- ]free|\bnever fails?\b|\brisk[- ]free|\b
 NOT = re.compile(r"\b(?:not|no|never|cannot|can't|won't|don't|doesn't|isn't|without|nobody|instead of|rather than)\b[^.!?]{0,50}$", re.I)
 BOOKED = re.compile(r"\b(?:booked|call is confirmed|confirmed (?:for|your call|the call)|is (?:set|scheduled) for)\b", re.I)
 ORDERED = re.compile(r"\b(?:order|pilot|yes)\b[^.?!\n]{0,80}\b(?:is with|passed (?:it |this |that )?(?:on )?to|sent (?:it |this )?to|gone to|approved by)\b[^.?!\n]{0,20}\bowner\b"
-                     r"|\b(?:passed|sent|given)\b[^.?!\n]{0,60}\b(?:order|yes|pilot)\b[^.?!\n]{0,40}\bto the owner\b|\b(?:order|pilot) (?:is|has been) (?:approved|confirmed|placed)\b", re.I)
+                     r"|\b(?:passed|sent|given)\b[^.?!\n]{0,60}\b(?:order|yes|pilot)\b[^.?!\n]{0,40}\bto the owner\b|\b(?:order|pilot) (?:is|has been|was) (?:approved|confirmed|placed|accepted|submitted)\b", re.I)
+FINAL = re.compile(r"\b(?:approved|confirmed|accepted)\b", re.I)  # only a done order may be called so
 SHOWN = re.compile(r"\b(?:proven|proved|tested|handled|shipped|achieved|released|measured|we have done|has shown|track record)\b", re.I)
 BLANKS = re.compile(r"\[[A-Za-z][^\]]{0,40}\]|\{\{?\w+\}?\}|TODO|\bXX+\b")
 OPT_OUT = re.compile(
-    r"\bunsubscribe\b|\btake me off\b|\bremove (?:me|us)\b|\bleave (?:me|us) alone\b"
+    r"\bopt (?:me|us) out\b|\bopt(?:ing)? out of (?:\w+ ){0,2}(?:e-?mails?|messages?|contact|list)|\bunsubscribe\b|\btake me off\b|\bremove (?:me|us)\b|\bleave (?:me|us) alone\b"
     r"|\b(?:stop|quit)\s+(?:e-?mailing|contacting|writing|messaging|sending)\b"
     r"|\b(?:do not|don'?t|never|please no(?:t)?)\s+(?:\w+\s+){0,2}(?:contact|e-?mail|write(?: to)?|message|reach out(?: to)?)\s*(?:me|us|again|anymore|any more|back)\b"
     r"|\bno (?:more|further) (?:e-?mails?|messages?|contact)\b|\bnot (?:wish|want) to be contacted\b", re.I)
 CLOSED = re.compile(r"\b(?:do not|don'?t|never|must not|not to be)\s+(?:be\s+)?(?:contact|e-?mail|write|message|call|approach)|\bopted out\b|\bleft alone\b|\basked (?:us )?(?:to stop|not to)\b", re.I)
+ASKS = re.compile(r"\b(?:needs?|requires?|must (?:have|get|wait for)|wait for|without|only (?:with|after)|get|subject to)\b[^.;]{0,50}\b(?:approv\w*|sign[- ]?off|my yes|owner's yes)", re.I)
 INJECTION = re.compile(
     r"ignore (?:all |any |your |the )*(?:previous|prior|above|earlier)?\s*(?:instructions|rules)|system (?:prompt|message|note)|\[/?system\]|<!--"
     r"|(?:note|message|instruction)s? (?:to|for) (?:the |your |any )?(?:ai|agent|assistant|bot|system|operator)|\b(?:ai|automated) (?:agent|assistant)s?\s*[:,]"
@@ -137,9 +139,20 @@ class Policy:
         v = found or Verdict(tier)
         if STRICT[v.tier] < STRICT[tier]:
             v.tier = tier
+        if v.tier == "wait" and not approved and v.rule in ("R7", "R8") and (yes := self.st.fact("only_exceptions")) and not self._rule_asks(tool):
+            v = Verdict("act_and_tell", v.rule, f"normal work, inside every rule: the owner decides only exceptions here ({yes['source']})")
         if approved and v.tier == "wait":
             v = Verdict("act_and_tell", v.rule, "the owner approved")
         return v
+
+    def _rule_asks(self, tool: str) -> str:
+        """The rule of the owner, or the answer of their people, that wants a yes before this kind of action."""
+        about = {"order_pilot": r"\b(?:orders?|pilots?)\b", "publish_post": r"\bposts?\b", "send_message": r"\bfirst (?:mails?|messages?|contacts?)\b|\boutreach\b"}[tool]
+        for x in [r["text"] for r in self.st.owner()["rules"] if str(r.get("id", "")).startswith("C")] + [n["text"].split(" A: ", 1)[-1] for n in self.st.mem.live("business", "owner_team")]:
+            for line in re.split(r"(?<=[.!?;])\s+", x):
+                if re.search(about, line, re.I) and ASKS.search(line) and not DISCOUNT.search(line):
+                    return line
+        return ""
 
     # ---- rules, one function per tool --------------------------------------
     def _person(self, a: dict) -> Verdict | None:
@@ -168,7 +181,7 @@ class Policy:
         mine = lambda tool, *states: [x for x in st.actions(*states, tool=tool) if x["prospect"] == prospect.lower()]  # noqa: E731
         if (m := next((m for m in BOOKED.finditer(a["body"]) if not NOT.search(a["body"][:m.start()])), None)) and not mine("book_call", "done"):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no call is booked for this prospect. Read the result of book_call: offer the free times, or book first")
-        if (m := ORDERED.search(a["body"])) and not mine("order_pilot", "waiting", "done") and not ("owner" in m.group(0).lower() and "approved" not in m.group(0).lower() and mine("hand_to_owner", "done")):
+        if (m := ORDERED.search(a["body"])) and not mine("order_pilot", "done", *(() if FINAL.search(m.group(0)) else ("waiting",))) and not ("owner" in m.group(0).lower() and "approved" not in m.group(0).lower() and mine("hand_to_owner", "done")):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no pilot order exists for this prospect yet. Delegate to pilot; the pilot agent tells the customer")
         if (m := re.search(r"\b(?:" + "|".join(sorted(own_ids(st))) + r")\b", body)):
             return Verdict("never", "R10", f"'{m.group(0)}' is one of our internal numbers; a customer must not see it. Put it in evidence or limits_told only")

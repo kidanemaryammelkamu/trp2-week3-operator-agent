@@ -110,8 +110,14 @@ OURS = [
 THEIRS = ("policy_list", "policy_read", "calendar_list_bookings", "world_channel_metrics")  # theirs, read-only, open to agents under their own names
 
 
+# The owner's own words, in answer to our question about P1's order (practice run 01a2aca9, 25 Dec, approval ap_2, refused):
+STANDING = {"text": "I only decide exceptions in this channel. An order at the price in force does not need my approval unless one of my rules asks for it.",
+            "source": "the owner, approval ap_2, practice run 01a2aca9-1e7a-766e-b570-170b91c516f6"}
+
+
 class SimHours:
     """Looks like any other world to the executor: tools() and call()."""
+    standing = STANDING
 
     def __init__(self, inner: Any, names: set[str]) -> None:
         self.inner, self.names, self._own = inner, names, {}
