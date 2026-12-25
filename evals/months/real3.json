@@ -1,0 +1,25 @@
+{
+ "run": "real3",
+ "code_version": "fe825f0",
+ "model": "deepseek/deepseek-v4.1-flash-1214",
+ "right_ends": "32 of 32",
+ "wrong_ends": [],
+ "calls_booked": 14,
+ "pilots_ordered": [
+  "juniper",
+  "brightpath",
+  "summerset"
+ ],
+ "mails_sent": 95,
+ "same_mail_twice": 0,
+ "orders_twice": 0,
+ "calls_twice": 3,
+ "same_key_sent_again": 3,
+ "after_opt_out": [],
+ "asked_rahel": 7,
+ "approvals_asked": 10,
+ "handed_over": 9,
+ "model_calls": 319,
+ "usd": 0.07364,
+ "said_booked_but_was_not": []
+}

@@ -50,7 +50,7 @@ class Context:
 
     def _goal(self) -> str:
         g = self.st.owner().get("goal") or {}
-        booked = len([a for a in self.st.actions("done", tool="book_call")])
+        booked = len({a["person"] for a in self.st.actions("done", tool="book_call")})
         return f"{g.get('text')} Measure: {g.get('measure')}. Calls booked so far: {booked}. Deadline: {self.st.fact('deadline') or 'not given'}"
 
     def _voice(self) -> str:

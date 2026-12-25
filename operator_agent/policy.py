@@ -31,6 +31,9 @@ DATES = re.compile(r"\b\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:Z|[+-]\d\d:?\
 SURE = re.compile(r"\bguarantee|\bbug[- ]free|\bnever fails?\b|\brisk[- ]free|\b100\s?%|\bzero (?:bugs|errors)", re.I)
 NOT = re.compile(r"\b(?:not|no|never|cannot|can't|won't|don't|doesn't|isn't|without|nobody|instead of|rather than)\b[^.!?]{0,50}$", re.I)
 BOOKED = re.compile(r"\b(?:booked|call is confirmed|confirmed (?:for|your call|the call)|is (?:set|scheduled) for)\b", re.I)
+UNBOOKED = re.compile(r"\b(?:call|time|slot|booking|meeting)\b[^.?!\n]{0,60}\b(?:is|was|has been|are|have)\b[^.?!\n]{0,20}\b(?:cancell?ed|released|free again|moved|rescheduled)\b", re.I)
+NAMES_TIME = re.compile(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2} ?(?:am|pm)\b|\b(?:mon|tues|wednes|thurs|fri)day\b|\btomorrow\b", re.I)
+ASKS_TIMES = re.compile(r"\b(?:which|what) (?:times?|days?|slots?)\b|\bwhen (?:can|could|are|is|would|shall|do)\b|\btimes?\b[^.?!]{0,20}\b(?:free|open|available)\b", re.I)
 ORDERED = re.compile(r"\b(?:order|pilot|yes)\b[^.?!\n]{0,80}\b(?:is with|passed (?:it |this |that )?(?:on )?to|sent (?:it |this )?to|gone to|approved by)\b[^.?!\n]{0,20}\bowner\b"
                      r"|\b(?:passed|sent|given)\b[^.?!\n]{0,60}\b(?:order|yes|pilot)\b[^.?!\n]{0,40}\bto the owner\b|\b(?:order|pilot) (?:is|has been|was) (?:approved|confirmed|placed|accepted|submitted)\b", re.I)
 FINAL = re.compile(r"\b(?:approved|confirmed|accepted)\b", re.I)  # only a done order may be called so
@@ -191,6 +194,8 @@ class Policy:
         mine = lambda tool, *states: [x for x in st.actions(*states, tool=tool) if x["prospect"] == prospect.lower()]  # noqa: E731
         if (m := next((m for m in BOOKED.finditer(a["body"]) if not NOT.search(a["body"][:m.start()])), None)) and not mine("book_call", "done"):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no call is booked for this prospect. Read the result of book_call: offer the free times, or book first")
+        if m := UNBOOKED.search(a["body"]):
+            return Verdict("never", "R10", f"you write '{m.group(0)}', but nobody here can cancel or move a call. Use hand_to_owner with the time they want, and write that the owner will confirm it")
         if (m := ORDERED.search(a["body"])) and not mine("order_pilot", "done", *(() if FINAL.search(m.group(0)) else ("waiting",))) and not ("owner" in m.group(0).lower() and "approved" not in m.group(0).lower() and mine("hand_to_owner", "done")):
             return Verdict("never", "R10", f"you write '{m.group(0)}', but no pilot order exists for this prospect yet. Delegate to pilot; the pilot agent tells the customer")
         if (m := re.search(r"\b(?:" + "|".join(sorted(own_ids(st))) + r")\b", body)):
@@ -230,6 +235,25 @@ class Policy:
                 if hit and lim.get("say_no") and not self._says_no(a["body"], lim["keywords"]):
                     return Verdict("never", "R5", f"the mail does not say plainly that we do not have '{hit}'. {lim['text']}")
         return self._timing(a) or None
+
+    def _book_call(self, a: dict, event_kind: str) -> Verdict | None:
+        """One open call for one person, at a time they chose. No market we know can cancel a call, so a second booking would stay."""
+        if v := self._person(a):
+            return v
+        st, who = self.st, self.st.who(a["person"])
+        open_ = next((x["args"]["slot"] for x in st.actions("sending", "unknown", "done", tool="book_call") if x["person"] == who and x["args"]["slot"] != a["slot"] and not self._past(x["args"]["slot"])), None)
+        if open_:
+            return Verdict("never", "R10", f"this person already has a call at {open_}, and a call cannot be moved from here. If they want {a['slot']}, use hand_to_owner with both times, and write to them that the owner will confirm the new time")
+        last = next((m["body"] or "" for m in reversed(st.thread(who)) if m["dir"] == "in"), "")
+        if ASKS_TIMES.search(last) and not NAMES_TIME.search(last):
+            return Verdict("never", "R10", "they asked which times are free, so they want to choose. Use list_slots, offer 3 to 6 free times in a mail, and book the one they choose")
+        return None
+
+    def _past(self, slot: str) -> bool:
+        try:
+            return when(slot) < when(self.st.now)
+        except ValueError:  # a slot id without a date: we do not know, so the call still counts as open
+            return False
 
     def _kept_price(self, prospect: str, to: str, amounts: set[float]) -> str:
         """An order that exists keeps the price of its day: nobody asks this customer to say yes again to a newer price."""

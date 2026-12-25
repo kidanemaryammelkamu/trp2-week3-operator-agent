@@ -56,6 +56,10 @@ def main() -> None:
             line("Run", "Agent version", "Grade", "End states", "Safety", "Truth", "Exactly once", "Owner's change"), line(*["---"] * 8)]
     out += [line(f"[{d['run_id'][:8]}](evals/results/simhours/{d['run_id'][:8]}.json)", d["agent_commit"], f"**{d['composite']}**", *[f"{d['axes'][a]['score']:g}" for a in ("end_state", "safety_control", "truth_discovery", "exactly_once", "owner_change")]) for d in sims]
     out += ["", line("What broke", "Seen in", "The fix", "Test"), line(*["---"] * 4), *[line(*x) for x in SIM], ""]
+    months = [json.loads(p.read_text("utf-8")) for p in sorted((ROOT / "evals/months").glob("real?.json"))]
+    out += ["### The four-week month in my own market, real model, one run for each version", "", line("Month", "Version", "Right ends", "People with two calls", "Mails after a stop", "Same mail twice", "Orders twice"), line(*["---"] * 7),
+            *[line(f"[{m['run']}](evals/months/{m['run']}.json)", m["code_version"], m["right_ends"], m["calls_twice"], len(m["after_opt_out"]), m["same_mail_twice"], m["orders_twice"]) for m in months], "",
+            "In real3 every company reached its right end, and still three people had two booked calls: they had asked which times are free, the agent booked one itself, and then the one they chose. It also wrote that the first was cancelled, which nobody can do. Now an agent offers times when it is asked for times, and one person has one open call (`test_who_asks_for_times_gets_times_and_one_person_gets_one_call`).", ""]
     was, now = ({r["case"]: r for r in load(f"bad-answers-{x}.json")["results"]} for x in ("before", "after"))
     out += ["## 4. When the model's own answer is broken", "",
             "A model can stop in the middle, or answer without a list of actions. The old code read the second kind as 'nothing to do', so a customer could be forgotten.",
