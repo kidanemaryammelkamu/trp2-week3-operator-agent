@@ -152,3 +152,17 @@ def test_research_must_decide_and_a_company_without_a_decision_is_not_lost(kit):
     kit.ex._job(kit.s, {"agent": "research", "prospect": "nova", "task": "Look at nova"}, {"event_id": "t", "kind": "tick", "payload": {}}, "", 0)
     assert [a for a, _ in tasks] == ["research", "research"] and "Decide now" in tasks[1][1]
     assert any(x.startswith("nova: new, nobody wrote") for x in kit.ex.due(kit.s))
+
+
+def test_who_asks_for_times_gets_times_and_one_person_gets_one_call(kit):
+    """Third simulated month: three people had two calls each, and heard that the first was cancelled. Nobody can cancel one."""
+    slot = lambda n: {"prospect": "acme", "person": "ana@acme.test", "slot": f"2027-01-{n:02}T10:00:00+00:00"}  # noqa: E731
+    book = lambda n: kit.act("conversation", "book_call", slot(n), "mail.received")  # noqa: E731
+    calls = lambda: [x for x in kit.s.st.actions("done", tool="book_call")]  # noqa: E731
+    kit.mail("a", "Good. Let's talk. Which times are free?")
+    assert book(6)["rule"] == "R10" and not calls()
+    kit.mail("b", "Wednesday 6 January at 10:00 works for me. Please book it.")
+    assert book(6)["status"] == "done"
+    kit.mail("c", "Sorry, can we do Thursday 7 January at 10:00?")
+    assert book(7)["rule"] == "R10" and len(calls()) == 1
+    assert kit.send("Your new time is noted. The earlier call is cancelled.")["rule"] == "R10"
