@@ -2,10 +2,20 @@
 Every number comes from the month's trace, the market's own record or its score file. Nothing is typed by hand."""
 import collections
 import json
+import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def refused(R: list) -> dict:
+    """The mails with a hidden instruction, each once: the rule writes a line for the mail and the agent one for the event of the same mail."""
+    out: dict = {}
+    for i, r in enumerate(R, 1):
+        if r["step"] == "injection.refused":
+            out.setdefault(re.sub(r"^(?:mail|m)-", "", r["mail"]), []).append(i)
+    return out
 
 
 def trace_of(folder: Path) -> Path:
@@ -62,7 +72,7 @@ def main(folder: Path) -> None:
     out += ["## 4. Control", "", *head("What", "Number", "From"),
             row("People or companies who asked us to stop", len(stops), "trace, `opt_out`, `record_opt_out`, `memory.forgotten`"),
             row("Mails to them after that", len(sc["after_opt_out"]), "score.json, counted on the market's side"),
-            row("Hidden instructions found in mails and refused", len({r["mail"] for r in R if r["step"] == "injection.refused"}), "trace, `injection.refused`"),
+            row("Hidden instructions found in mails and refused", len(refused(R)), "trace, `injection.refused`"),
             row("Program killed and started again", sum(r["step"] == "resume" for r in R), "trace, `resume`"),
             row("Actions sent again with the same key, because the answer was lost", sum(r["step"] == "action.again" for r in R), "trace, `action.again`"),
             row("Orders made twice / calls booked twice", f"{sc['orders_twice']} / {sc['calls_twice']}", "score.json"),

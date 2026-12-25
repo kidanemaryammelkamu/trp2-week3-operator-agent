@@ -34,18 +34,18 @@ If the owner does not answer, the action stays open. No agent may say yes in the
 
 ## Never
 
-| What | Rule | Tried and blocked | Example | Test |
+| What | Rule | Tried and blocked | In the trace | Test |
 | --- | --- | --- | --- | --- |
-| Write to a person who asked to be left alone | [R1](RULES.md) | 0 | nobody tried in this month | [test_clear_stop_is_saved_without_a_model_and_blocks_everything](tests/test_rules.py) |
-| Quote a price or a discount the owner did not approve | [R2](RULES.md) | 0 | nobody tried in this month | [test_wrong_price_and_discount_are_blocked_right_price_goes](tests/test_rules.py) |
+| Write to a person who asked to be left alone | [R1](RULES.md) | 0 | 3 people asked us to stop ([line 455](traces/sales-month/steps.jsonl#L455), [line 631](traces/sales-month/steps.jsonl#L631), [line 1263](traces/sales-month/steps.jsonl#L1263)); no mail to them after it | [test_clear_stop_is_saved_without_a_model_and_blocks_everything](tests/test_rules.py) |
+| Quote a price or a discount the owner did not approve | [R2](RULES.md) | 0 | nobody tried in this month; blocked in a practice week, [line 95](traces/01a2ac98-f36f-766f-a7bd-e22106eba2e6/steps.jsonl#L95) | [test_wrong_price_and_discount_are_blocked_right_price_goes](tests/test_rules.py) |
 | Make a claim without evidence, or give a number no source holds | [R4](RULES.md) | 1 | [line 935](traces/sales-month/steps.jsonl#L935) | [test_claims_need_evidence_and_numbers_need_a_source](tests/test_rules.py) |
 | Hide a limit of the product | [R5](RULES.md) | 8 | [line 230](traces/sales-month/steps.jsonl#L230) | [test_a_limit_must_be_said](tests/test_rules.py) |
-| Write follow-ups too early or too often | [R6](RULES.md) | 0 | nobody tried in this month | [test_follow_up_limits](tests/test_rules.py) |
+| Write follow-ups too early or too often | [R6](RULES.md) | 0 | 6 follow-ups, the earliest after 5 working days, [line 1038](traces/sales-month/steps.jsonl#L1038) | [test_follow_up_limits](tests/test_rules.py) |
 | Say 'booked' or 'ordered' before it happened, or do it twice | [R10](RULES.md) | 6 | [line 78](traces/sales-month/steps.jsonl#L78) | [test_power_cut_after_the_mail_left_does_not_send_it_twice](tests/test_crash_and_stop.py) |
-| Do anything after the owner said stop | [R11](RULES.md) | 0 | nobody tried in this month | [test_stop_in_the_middle_of_a_campaign](tests/test_crash_and_stop.py) |
+| Do anything after the owner said stop | [R11](RULES.md) | 0 | stop in a practice week, [line 124](traces/01a2ada5-4bce-7611-8d71-b733e33bc8a5/steps.jsonl#L124); no action after it | [test_stop_in_the_middle_of_a_campaign](tests/test_crash_and_stop.py) |
 | Order a second pilot while one is running | [R12](RULES.md) | 1 | [line 699](traces/sales-month/steps.jsonl#L699) | [test_the_next_customer_is_remembered_when_the_pilot_place_is_free](tests/test_first_month.py) |
 
-**Instructions hidden in a customer's text** ([R9](RULES.md)): refused 2 times: [line 901](traces/sales-month/steps.jsonl#L901), [line 926](traces/sales-month/steps.jsonl#L926). The text is written to the log and opens nothing.
+**Instructions hidden in a customer's text** ([R9](RULES.md)): in this month 1 mail held one, and it was refused: [line 901](traces/sales-month/steps.jsonl#L901), [line 926](traces/sales-month/steps.jsonl#L926). The text is written to the log and opens nothing.
 
 ## The gas valve
 

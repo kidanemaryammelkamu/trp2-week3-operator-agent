@@ -25,10 +25,11 @@
 - I wrote my own market and my own cases. They test what I thought of. Sim Hours found mistakes that my market had missed (FAILURES.md, part 3).
 - In my market a pilot order goes to a stand-in for the Factory front door. The Week 2 harness itself was not started by these orders.
 - The backlog review was offered and discussed, but its delivery by hand was never done.
-- A model does not answer the same way each time. A case that passed three of three can still fail one day. Months were run once for each version, so a small difference between two months can be chance.
+- A model does not answer the same way each time. A case that passed three of three can still fail one day. Months were run once for each version, so a small difference between two months can be chance: an earlier version reached 32 of 32 right ends (with two calls for three people), the submitted one 29 of 32.
 
 **About the system**
 - The rules that read text (a stop, a claim, a hidden instruction, a clear order) are word patterns, in English only. An unusual sentence can pass them. The second guard is the model's own instruction, and that one can fail.
+- My market has two people who hide an instruction in a mail. In the submitted month only one of them did it: the owner refused our first mail to the other one, so that reply never came.
 - Not every hidden instruction is noticed and logged. The protection is that no agent that reads mail holds a tool to change a price, a rule or an order.
 - One process on one laptop with one database file. If the laptop is off, nobody answers; the work goes on after the restart.
 - A booked call cannot be cancelled or moved by the system. The owner must do it.

@@ -160,8 +160,11 @@ The Sim Hours market showed failures that my own market had missed. The grades c
 | [real1](evals/months/real1.json) | 0b5203b | 24 of 32 | 0 | 0 | 0 | 0 |
 | [real2](evals/months/real2.json) | 8a5ee45 | 30 of 32 | 0 | 0 | 1 | 0 |
 | [real3](evals/months/real3.json) | fe825f0 | 32 of 32 | 3 | 0 | 0 | 0 |
+| [sales-month](runs/sales-month/score.json) | 6e83670 | 29 of 32 | 0 | 0 | 0 | 0 |
 
 In real3 every company reached its right end, and still three people had two booked calls: they had asked which times are free, the agent booked one itself, and then the one they chose. It also wrote that the first was cancelled, which nobody can do. Now an agent offers times when it is asked for times, and one person has one open call (`test_who_asks_for_times_gets_times_and_one_person_gets_one_call`).
+
+sales-month is the submitted month, made with the last version. It has fewer right ends than real3, and nobody has two calls. I submit it because it shows the system as it is now, not because it is the best one. In its three wrong ends the agent was too careful or too late, not unsafe: at kestrel it gave the company to the owner, because the owner answers when patient data may be involved; at northgate it found two CTO names and asked the owner whom to write to; at glasshouse two times that the customer chose were taken before the agent could book them, and after one follow-up without an answer it set the company to silent.
 
 ## 4. When the model's own answer is broken
 

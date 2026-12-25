@@ -1,5 +1,6 @@
 """Writes CONTEXT.md. The recipe tables come from the agent registry, the measured sizes from the traces."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,7 +29,8 @@ FORM = {  # source: (where it comes from, in what form)
 
 def main() -> None:
     reg, seen, calls = Registry(), {}, {}
-    files = sorted((ROOT / "traces").glob("*/steps.jsonl"))
+    public = subprocess.run(["git", "ls-files", "traces"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    files = sorted(ROOT / f for f in public if f.endswith("steps.jsonl"))  # only what a reader of the repository can open
     for f in files:
         for row in map(json.loads, f.read_text("utf-8").splitlines()):
             if row.get("step") == "agent" and row.get("context_chars"):

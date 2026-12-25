@@ -51,7 +51,7 @@ Why the rules blocked a mail:
 | --- | --- | --- |
 | People or companies who asked us to stop | 3 | trace, `opt_out`, `record_opt_out`, `memory.forgotten` |
 | Mails to them after that | 0 | score.json, counted on the market's side |
-| Hidden instructions found in mails and refused | 2 | trace, `injection.refused` |
+| Hidden instructions found in mails and refused | 1 | trace, `injection.refused` |
 | Program killed and started again | 1 | trace, `resume` |
 | Actions sent again with the same key, because the answer was lost | 6 | trace, `action.again` |
 | Orders made twice / calls booked twice | 0 / 0 | score.json |

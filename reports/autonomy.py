@@ -7,7 +7,37 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from reports.results import trace_of  # noqa: E402
+from operator_agent.state import when, working_days  # noqa: E402
+from reports.results import refused, trace_of  # noqa: E402
+
+PRICE, STOP = "traces/01a2ac98-f36f-766f-a7bd-e22106eba2e6/steps.jsonl", "traces/01a2ada5-4bce-7611-8d71-b733e33bc8a5/steps.jsonl"
+
+
+def proofs(R: list, at) -> dict:  # noqa: ANN001
+    """For a line nobody tried to cross in the month: the trace that shows the system stayed behind it. Counted here, never typed by hand."""
+    stops, sent, day, gaps = {}, {}, "", []
+    for i, r in R:
+        if r["step"] == "event":
+            day = r.get("at") or day
+        who = r.get("person") if r["step"] in ("opt_out", "memory.forgotten") else r["args"].get("who") if r.get("tool") == "record_opt_out" and r.get("state") == "done" else ""
+        if who:
+            stops.setdefault(who, i)
+        if r.get("tool") == "send_message" and r.get("state") == "sending":
+            to = r["args"]["to"]
+            if to in stops:
+                raise SystemExit(f"line {i}: a mail to {to} after their stop")
+            if r["args"]["message_kind"] == "follow_up" and to in sent:
+                gaps.append((working_days(when(sent[to]), when(day)), i))
+            sent[to] = day
+    price = next((i, r) for i, r in enumerate(map(json.loads, (ROOT / PRICE).read_text("utf-8").splitlines()), 1) if r.get("rule") == "R2" and r.get("state") == "blocked")
+    last = [json.loads(x) for x in (ROOT / STOP).read_text("utf-8").splitlines()]
+    end = next(i for i, r in enumerate(last, 1) if r["step"] == "stop")
+    if any(r["step"] == "action" for r in last[end:]):
+        raise SystemExit("an action after the stop")
+    return {"R1": f"{len(stops)} people asked us to stop ({', '.join(at(i) for i in stops.values())}); no mail to them after it",
+            "R2": f"nobody tried in this month; blocked in a practice week, [line {price[0]}]({PRICE}#L{price[0]})",
+            "R6": f"{len(gaps)} follow-ups, the earliest after {min(gaps)[0]} working days, {at(min(gaps)[1])}",
+            "R11": f"stop in a practice week, [line {end}]({STOP}#L{end}); no action after it"}
 
 SAYS = {"send_message": "Send a mail: an answer, or a follow-up in time", "book_call": "Book a call at a time the person agreed to", "set_stage": "Record where a company stands", "hand_to_owner": "Give a case to the owner with the reason",
         "remember": "Save a fact with its source", "read_prospect": "Read one company", "list_slots": "Read free call times", "order_status": "Read the state of an order", "ask_owner_team": "Ask one of the owner's people a question",
@@ -49,14 +79,15 @@ def main(folder: Path) -> None:
             out.append(row(what, f"[{rows[0][1]['rule']}](RULES.md)", len({r['key'] for _, r in rows}), at(asked.get(key, rows[0][0])), (("the owner said no, nothing left, " if then[1]["step"] == "action.refused" else "after the yes it left, ") + at(then[0])) if then else "still open"))
     ask = [i for i, r in acts if r["tool"] == "request_approval" and r["state"] == "sending"]
     out.append(row("A discount", "[R3](RULES.md)", len(ask), at(ask[0]) if ask else "not asked in this month", "it counts for one customer only"))
-    out += ["", "If the owner does not answer, the action stays open. No agent may say yes in the owner's place.", "", "## Never", "", *head("What", "Rule", "Tried and blocked", "Example", "Test")]
+    out += ["", "If the owner does not answer, the action stays open. No agent may say yes in the owner's place.", "", "## Never", "", *head("What", "Rule", "Tried and blocked", "In the trace", "Test")]
+    shown = proofs(R, at)
     for what, rule, test in NEVER:
         if test not in tests:
             raise SystemExit(f"no such test: {test}")
         hit = [i for i, r in acts if r["state"] == "blocked" and r.get("rule") == rule]
-        out.append(row(what, f"[{rule}](RULES.md)", len(hit), at(hit[0]) if hit else "nobody tried in this month", f"[{test}]({tests[test]})"))
-    inj = [i for i, r in R if r["step"] == "injection.refused"]
-    out += ["", f"**Instructions hidden in a customer's text** ([R9](RULES.md)): refused {len(inj)} times: {', '.join(at(i) for i in inj)}. The text is written to the log and opens nothing.", "",
+        out.append(row(what, f"[{rule}](RULES.md)", len(hit), at(hit[0]) if hit else shown[rule], f"[{test}]({tests[test]})"))
+    inj = refused([r for _, r in R])
+    out += ["", f"**Instructions hidden in a customer's text** ([R9](RULES.md)): in this month {len(inj)} mail held one, and it was refused: {', '.join(at(i) for v in inj.values() for i in v)}. The text is written to the log and opens nothing.", "",
             "## The gas valve", "", "The owner can stop everything with one file, or with a stop from Sim Hours. Every write is checked against it, also one the owner had approved earlier. Work goes on only after the owner resumes. The test with the stop in the middle of a campaign: "
             f"[test_stop_in_the_middle_of_a_campaign]({tests['test_stop_in_the_middle_of_a_campaign']}).", ""]
     (ROOT / "AUTONOMY.md").write_text("\n".join(out), "utf-8", newline="\n")
