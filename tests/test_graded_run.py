@@ -104,3 +104,41 @@ def test_the_whole_crm_is_down_and_the_order_goes_out_when_it_answers_again(week
             k.down[name] = max(0, k.down[name] - 1)
     assert len(k.orders) == 1 and k.leads["p1"]["stage"] == "pilot_ordered"
     assert [m["payload"]["body"] for m in k.sent if m.get("to")].count(news) == 1
+
+
+def test_the_whole_calendar_is_down_and_the_call_is_booked_when_it_answers_again(week):  # noqa: F811
+    """Graded run 2, the one missed case: at the next heartbeat every free time was already in the past."""
+    import time
+    k, week.door.knock_s = week.market, 0.05
+    news, seen = "Your call is booked for Friday 25 December, 10:00.", []
+    book = {"tool": "book_call", "args": {"prospect": "p1", "person": "p1_cto", "slot": "p-d3-1000"}}
+
+    def talk(m):
+        if "booked just now" in str(m["task"]):
+            return [reply("p1_cto", news)]
+        if m["event"]["kind"] != "mail.received" or m["turn"] > 1:
+            return []
+        return [{"tool": "list_slots", "args": {"prospect": "p1"}}] + ([book] if m["event"]["event_id"] == "c2" else [])
+    week.script |= {"conversation": talk}
+    mail(week, "c1", "p1_cto", "owen@solis.example", "Tell me more.")
+    for name in ("calendar_list_slots", "calendar_list_bookings", "calendar_book_call"):
+        k.down[name] = 25
+    seen = week.act("conversation", "list_slots", {"prospect": "p1"})
+    assert seen["status"] == "done" and "p-d3-1000" in str(seen)
+    mail(week, "c2", "p1_cto", "owen@solis.example", "Can we grab a calendar slot for a 20-minute overview?", T["stop"])
+    assert not k.books
+    for _ in range(100):
+        if any(m["payload"]["body"] == news for m in k.sent if m.get("to")):
+            break
+        time.sleep(0.1)
+    assert list(k.books.values()) == ["p-d3-1000"] and k.leads["p1"]["stage"] == "call_booked"
+    assert [m["payload"]["body"] for m in k.sent if m.get("to")].count(news) == 1
+
+
+def test_after_the_order_nobody_asks_for_a_written_yes(week):  # noqa: F811
+    week.market.leads["p1"]["stage"] = "contacted"
+    week.script |= {"pilot": pilot(READY, "p1_cto")}
+    mail(week, "ord", "p1_cto", "owen@solis.example", READY)
+    assert len(week.market.orders) == 1
+    r = week.act("pilot", "send_message", reply("p1_cto", "Before I place the order, please confirm in writing that you accept the $4,000 pilot price.")["args"], "mail.received", "ord")
+    assert r["rule"] == "R15"

@@ -62,6 +62,8 @@ def short(x: Any, n: int = 1500) -> str:
 
 ABOUT_ORDER = re.compile(r"\b(?:orders?|pilots?)\b", re.I)
 
+ORDER_NEWS = "The order was made just now. Tell the customer in one short mail: ordered, price, start week. Do not ask for a yes again. If they already know it, do nothing."
+
 
 def tag(*parts: Any) -> str:
     return hashlib.sha256("|".join(map(str, parts)).encode()).hexdigest()[:10]
@@ -338,14 +340,15 @@ class Executor:
                 s.world.call(name, args, budget_s=2)
             except WorldError:
                 return
-        orders = [a for a in self.half_done(s) if a["tool"] == "order_pilot"]
+        orders = [a for a in self.half_done(s) if a["tool"] in ("order_pilot", "book_call")]
         self.look(s)
         for a in orders:
             row = self.store.rows("SELECT state FROM actions WHERE key=?", (a["key"],))[0]
             if row["state"] == "done":  # the customer waited for this news
-                ev = {"event_id": "again:" + tag(a["key"]), "kind": "mail.received", "payload": {"note": "The service answers again and the order is made now."}}
+                ev = {"event_id": "again:" + tag(a["key"]), "kind": "mail.received", "payload": {"note": "The service answers again and this is done now."}}
+                agent, task = ("pilot", ORDER_NEWS) if a["tool"] == "order_pilot" else ("conversation", f"The call at {a['args'].get('slot')} was booked just now, after a break of the calendar. Tell the person in one short mail that it is booked, with the day and time from book_call or list_bookings. Book nothing else. If they already know it, do nothing.")
                 with s.lock(a["prospect"]):
-                    self._job(s, {"agent": "pilot", "prospect": a["prospect"], "task": "The order was made just now, after a break of the service. Tell the customer in one short mail: ordered, price, start week. If they already know it, do nothing."}, ev, a["person"], 1)
+                    self._job(s, {"agent": agent, "prospect": a["prospect"], "task": task}, ev, a["person"], 1)
 
     def look(self, s: Session) -> None:
         """Before each event, free: ask how open approvals stand, and send again what a broken service lost."""
@@ -429,7 +432,7 @@ class Executor:
                     return out
             who = "pilot" if made or row["tool"] == "order_pilot" and (yes or free) else "outreach" if row["args"].get("message_kind") == "first" else "conversation"
             return out + "; " + self.run_agent(s, who, ev, prospect=row["prospect"], person=row["person"] or self._person_of(s, row["prospect"]),
-                                               task=f"{out}. The action was {row['tool']}: {short(row['args'], 600)}. Do the next right step, if one is needed.")
+                                               task=ORDER_NEWS if "order_pilot: done" in out else f"{out}. The action was {row['tool']}: {short(row['args'], 600)}. Do the next right step, if one is needed.")
 
     def _person_of(self, s: Session, prospect: str) -> str:
         """The person of this company who wrote last."""

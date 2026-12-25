@@ -16,7 +16,7 @@
 | Every action passes one policy check | [policy.py](operator_agent/policy.py), [AUTONOMY.md](AUTONOMY.md) |
 | A weekly forecast is compared with what happened, by code | test `test_the_weekly_forecast_is_counted_and_becomes_a_lesson` in [tests/test_first_month.py](tests/test_first_month.py) |
 | Every fix has a result before and after | [FAILURES.md](FAILURES.md) |
-| The Sim Hours practice market went from 31 to 100. The first graded run, in a market the agent had not seen, got 73 | [grades](evals/results/simhours), [FAILURES.md](FAILURES.md) part 3 |
+| The Sim Hours practice market went from 31 to 100. The first graded run, in a market the agent had not seen, got 73. After fixes from that run, the second got 97 in the same market | [grades](evals/results/simhours), [FAILURES.md](FAILURES.md) part 3 |
 
 ## 2. Known gaps
 

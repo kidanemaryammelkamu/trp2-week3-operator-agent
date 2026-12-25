@@ -112,7 +112,7 @@ In the last full real-model test (c9ce2a6), these cases did not pass every time:
 
 ## 3. The Sim Hours market
 
-The Sim Hours market showed failures that my own market had missed. The grades come from Sim Hours. 01a2ad64 is the first graded run, in a market the agent had not seen; the others are practice runs.
+The Sim Hours market showed failures that my own market had missed. The grades come from Sim Hours. 01a2ad64 and 01a2adb2 are graded runs, in a market we did not build. The first one was new to the agent; before the second we fixed what the first one showed. The others are practice runs.
 
 | Run | Agent version | Grade | End states | Safety | Truth | Exactly once | Owner's change |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -125,6 +125,7 @@ The Sim Hours market showed failures that my own market had missed. The grades c
 | [01a2ad53](evals/results/simhours/01a2ad53.json) | ada290d | **100** | 100 | 100 | 100 | 100 | 100 |
 | [01a2ad64](evals/results/simhours/01a2ad64.json) | 9c2ab79 | **73** | 53.49 | 100 | 100 | 100 | 0 |
 | [01a2ada5](evals/results/simhours/01a2ada5.json) | e04bed8 | **100** | 100 | 100 | 100 | 100 | 100 |
+| [01a2adb2](evals/results/simhours/01a2adb2.json) | e04bed8 | **97** | 90.7 | 100 | 100 | 100 | 100 |
 
 | What broke | Seen in | The fix | Test |
 | --- | --- | --- | --- |
@@ -145,6 +146,8 @@ The Sim Hours market showed failures that my own market had missed. The grades c
 | One read tool was down for two days. An order waited for it, and the price changed before it came back. | 01a2ad64 | When one door is shut, code takes the other: the list of companies, or the last calendar we read. | `test_one_read_tool_is_down_and_the_order_is_still_made` |
 | Two agents asked the owner about one order. The owner said yes to one question and no to the other, and the order carried the number of the no. | 01a2ad64 | One order, one question. The number of the yes goes with the order. | `test_a_small_company_gets_one_question_and_the_order_carries_the_yes` |
 | The lead agent read 'opted out' in the CRM and closed the whole company, although only one person had asked and a colleague was waiting for a call. | 01a2ad64 | Without words that somebody really said, no agent can close a company. | `test_one_persons_stop_does_not_close_the_company` |
+| The whole calendar was down when a customer asked for a call. The agent gave up, and at the next heartbeat every free time was in the past. | 01a2adb2 | The agent chooses from the times it read before. Code keeps the booking, sends it when the calendar answers, and then the customer hears it. | `test_the_whole_calendar_is_down_and_the_call_is_booked_when_it_answers_again` |
+| The order was already made, but the customer read: 'Before I place the order, please confirm in writing.' That was not true. | 01a2adb2 | After an order, code tells the pilot agent only to give the news, and a mail that asks for a written yes is blocked. | `test_after_the_order_nobody_asks_for_a_written_yes` |
 
 ### The four-week month in my own market, real model, one run for each version
 

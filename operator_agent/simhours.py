@@ -120,7 +120,7 @@ class SimHours:
     standing = STANDING
 
     def __init__(self, inner: Any, names: set[str]) -> None:
-        self.inner, self.names, self._own, self._slots = inner, names, {}, None
+        self.inner, self.names, self._own, self._slots, self._booked = inner, names, {}, None, set()
 
     @staticmethod
     def fits(names: set[str]) -> bool:
@@ -213,7 +213,11 @@ class SimHours:
         def known() -> dict | None:
             if not self._slots:
                 return None
-            taken = {b.get("slot") for b in (go("calendar_list_bookings", budget_s=4).get("bookings") or {}).values()}
+            try:
+                taken = {b.get("slot") for b in (go("calendar_list_bookings", budget_s=2).get("bookings") or {}).values()}
+            except WorldError:
+                taken = set()  # the whole calendar is down: we still know what we booked ourselves, and the calendar has the last word when it answers
+            taken |= self._booked
             return {"slots": [x for x in self._slots if (x.get("slot") or x.get("id") if isinstance(x, dict) else x) not in taken], "from_last_reading": True}
         r = self._or(go, "calendar_list_slots", {"owner": "owner"}, known)
         self._slots = r.get("slots") or self._slots
@@ -240,7 +244,8 @@ class SimHours:
                 out.append({"slot": sid})
             elif at > now:
                 out.append({"slot": sid, "time": f"{at:%A} {at.day} {at:%B}, {at:%H:%M}"})
-        return {"slots": out, "how": "use the slot id in book_call, and only the time in a mail"}
+        old = " The calendar does not answer now; these times were free when we last read it. Choose one and use book_call: it is saved and goes through as soon as the calendar answers." if r.get("from_last_reading") else ""
+        return {"slots": out, "how": "use the slot id in book_call, and only the time in a mail." + old}
 
     @staticmethod
     def slot_time(sid: str, start: dt.datetime) -> dt.datetime | None:
@@ -289,7 +294,9 @@ class SimHours:
         except WorldError as e:
             if e.code == "stopped" or RETRYABLE.search(f"{e.code} {e.message}"):
                 raise  # any other no: the calendar itself decides
-        return go("calendar_book_call", {"lead_id": a["prospect"], "slot": slot, "attendees": a["person"]}, "call")
+        res = go("calendar_book_call", {"lead_id": a["prospect"], "slot": slot, "attendees": a["person"]}, "call")
+        self._booked.add(slot)
+        return res
 
     def _record_person_opt_out(self, a: dict, go: Callable) -> dict:
         return go("crm_record_opt_out", {"person_id": a["person"], "reason": a["reason"][:2000]}, "optout")
