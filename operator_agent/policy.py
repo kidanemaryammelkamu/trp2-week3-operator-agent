@@ -199,6 +199,8 @@ class Policy:
         amounts = money_in(body)
         if amounts and st.fact("offer_change_pending"):
             return Verdict("never", "R2", "the owner is changing the offer now; send no price until the new one is saved")
+        if kept := self._kept_price(prospect, a["to"], set(amounts)):
+            return Verdict("never", "R15", kept)
         if bad := [x for x in amounts if x not in allowed_money(st, prospect, body) and not told_as_old(st, prospect, x, body)]:
             return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}. If this person knows an older price, say the price has changed, name only the new one, and ask if they still want it")
         cuts = {float(d) for o in st.offer() for d in o.get("approved_discounts_percent") or []}
@@ -228,6 +230,15 @@ class Policy:
                 if hit and lim.get("say_no") and not self._says_no(a["body"], lim["keywords"]):
                     return Verdict("never", "R5", f"the mail does not say plainly that we do not have '{hit}'. {lim['text']}")
         return self._timing(a) or None
+
+    def _kept_price(self, prospect: str, to: str, amounts: set[float]) -> str:
+        """An order that exists keeps the price of its day: nobody asks this customer to say yes again to a newer price."""
+        st = self.st
+        order = next((x for x in reversed(st.actions("done", tool="order_pilot")) if x["prospect"] == prospect.lower()), None)
+        if not order or any(m["dir"] == "in" and when(m["at"]) > when(order["at"]) and re.search(r"\b(?:price|cost|how much|another|second|next|per change)\b", m["body"] or "", re.I) for m in st.thread(to)):
+            return ""  # no order, or this person asked about prices after it
+        newer = {float(p["amount"]) for o in st.offer() if o.get("old_amounts") and when(o["since"]) > when(order["at"]) for p in o.get("prices", []) if p.get("amount") is not None}
+        return f"{prospect} already has an order, made on {order['at'][:10]} at the price of that day. That price stays; the new price is for new orders. Do not send them the new price and do not ask for a new yes. If nothing else is open, write nothing" if newer & amounts else ""
 
     @staticmethod
     def _says_no(body: str, words: list[str]) -> bool:

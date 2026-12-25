@@ -217,7 +217,7 @@ class Executor:
         text, before = str(pick(ev.get("payload") or {}, "text", "message", "change", "note") or j(ev.get("payload") or {})), j(s.st.offer())
         if not ev["event_id"].endswith(":again") and (saved := self._apply_change(s, ev)):
             s.st.set_fact("offer_change_pending", None)  # the new price is in the offer now, so it may be used at once
-            ev = {**ev, "payload": {**ev["payload"], "already_done_by_code": saved + ". Save only what is still missing. Then think: whom does this change touch?"}}
+            ev = {**ev, "payload": {**ev["payload"], "already_done_by_code": saved + ". Save only what is still missing. Then think: whom does this change touch?" + (f" Orders that exist keep their price, so do not write to {', '.join(kept)} about it." if (kept := sorted({a["prospect"] for a in s.st.actions("done", tool="order_pilot")})) else "")}}
         out = self.run_agent(s, "lead", ev) + self._post(s, ev, news="offer")
         lost = PRICE_WORDS.search(text) and [x for x in money_in(text) if x not in {p.get("amount") for o in s.st.offer() for p in o.get("prices", [])}] and j(s.st.offer()) == before
         if lost and not ev["event_id"].endswith(":again"):  # the owner named a new price and nothing was saved: the old one must not be used

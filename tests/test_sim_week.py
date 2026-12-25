@@ -289,6 +289,19 @@ def test_the_customer_hears_that_the_order_exists_also_after_an_answer_to_the_sa
     assert len(week.market.orders) == 1 and len(mails) == 2 and "ordered" in mails[1]
 
 
+def test_an_order_that_exists_keeps_its_price(week):
+    """Run 01a2ad3d: the order was accepted at $4,000, and after the change we asked for a new yes to $4,500."""
+    week.script["pilot"] = lambda m: [{"tool": "order_pilot", "args": ORDER}] if m["turn"] == 1 else []
+    week.write("m", "p1_cto", READY, T["mail"])
+    assert len(week.market.orders) == 1
+    week.deliver("c", "owner.changed", {"new_rule": "Effective now: Product A pilot price is $4,500.", "product_id": "product-a", "new_pilot_price_usd": 4500}, T["change"])
+    ask = reply("p1_cto", "The Product A pilot price is now $4,500. Your order was placed at the earlier $4,000 price. Could you reply with a written yes to $4,500?")["args"]
+    assert week.act("outreach", "send_message", ask, "owner.changed")["rule"] == "R15"
+    assert "do not write to p1" in next(u for a, u in reversed(week.asked) if a == "lead" and "owner.changed" in u)
+    week.write("m2", "p1_cto", "What would a second pilot cost?", T["tick"])
+    assert week.act("conversation", "send_message", reply("p1_cto", "A new pilot is $4,500 now.")["args"], "mail.received").get("rule") != "R15"
+
+
 def test_an_open_order_goes_to_the_pilot_agent_even_if_the_lead_sends_it_to_another(week):
     """Run 01a2ad2e: at the last heartbeat the lead gave the open order to the outreach agent."""
     week.script["lead"] = lambda m: [{"tool": "delegate", "args": {"agent": "outreach", "prospect": "p1", "task": "look at the order"}}] if m["event"]["kind"] == "tick" and m["turn"] == 1 else []

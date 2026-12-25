@@ -1,7 +1,7 @@
 {
   "id": "kidan",
   "name": "Kidan",
-  "version": 2,
+  "version": 3,
   "goal": {
     "text": "Book qualified calls with the owner in four weeks.",
     "measure": "qualified calls booked"
@@ -136,6 +136,14 @@
       "owner": "kidan",
       "enforced_by": "policy._publish_post",
       "since": "2026-12-25"
+    },
+    {
+      "id": "R15",
+      "text": "An order that exists keeps the price of its day. A new price is for new orders.",
+      "scope": "business",
+      "owner": "kidan",
+      "enforced_by": "policy._kept_price",
+      "since": "2026-12-25"
     }
   ],
   "lineage": [
@@ -148,6 +156,11 @@
       "date": "2026-12-25",
       "by": "owner",
       "why": "practice market weeks: a rule for public posts, and each rule names the code that checks it"
+    },
+    {
+      "date": "2026-12-25",
+      "by": "owner",
+      "why": "sixth practice market week: a customer with an accepted order was asked to agree to a newer, higher price"
     }
   ]
 }

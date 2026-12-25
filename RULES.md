@@ -1,6 +1,6 @@
 # The owner's rules
 
-These are the 14 rules of the owner, Kidan. They live in one place, [registry/owners/kidan.json](registry/owners/kidan.json) (version 2).
+These are the 15 rules of the owner, Kidan. They live in one place, [registry/owners/kidan.json](registry/owners/kidan.json) (version 3).
 This page is written from that file by [reports/rules.py](reports/rules.py), so the two cannot differ.
 
 Agents read the rules, but the rules do not depend on agents following them: plain code checks every action before it runs.
@@ -21,6 +21,7 @@ Agents read the rules, but the rules do not depend on agents following them: pla
 | R12 | The harness takes one pilot at a time. | product: delivery-harness | kidan | Blocked. The next customer is remembered for the day the place is free. | [policy.py](operator_agent/policy.py) `_order_pilot` | [test_the_next_customer_is_remembered_when_the_pilot_place_is_free](tests/test_first_month.py) | 2026-12-24 |
 | R13 | Model spend stops at the owner's limit. | business | kidan | The model is not called. The event is kept for the next heartbeat. | [model.py](operator_agent/model.py) `ask` | [test_budget_and_stop_note](tests/test_records.py) | 2026-12-24 |
 | R14 | The owner's page gets at most one post a day and three in seven days, and never the same post twice. | agent: outreach | kidan | Blocked. | [policy.py](operator_agent/policy.py) `_publish_post` | [test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet](tests/test_sim_week.py) | 2026-12-25 |
+| R15 | An order that exists keeps the price of its day. A new price is for new orders. | business | kidan | Blocked. The agent hears that this order keeps its price. | [policy.py](operator_agent/policy.py) `_kept_price` | [test_an_order_that_exists_keeps_its_price](tests/test_sim_week.py) | 2026-12-25 |
 
 ## Rules that arrive during a run
 

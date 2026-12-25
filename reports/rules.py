@@ -21,6 +21,7 @@ MORE = {  # rule: (what happens when an agent tries, test that shows it)
     "R12": ("Blocked. The next customer is remembered for the day the place is free.", "test_the_next_customer_is_remembered_when_the_pilot_place_is_free"),
     "R13": ("The model is not called. The event is kept for the next heartbeat.", "test_budget_and_stop_note"),
     "R14": ("Blocked.", "test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet"),
+    "R15": ("Blocked. The agent hears that this order keeps its price.", "test_an_order_that_exists_keeps_its_price"),
 }
 
 
