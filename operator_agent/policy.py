@@ -63,7 +63,7 @@ class Verdict:
 def order_words(body: str) -> str:
     """The sentence in which a customer orders the pilot, or ''. A question, a condition or a 'not yet' is no order."""
     for x in re.split(r"(?<=[.!?])\s+|\n+", body or ""):
-        if re.search(r"\b(?:order|buy|take|sign(?: up)?(?: for)?|start|go ahead with|proceed with)\b[^.?!]{0,60}\bpilot\b", x, re.I) and not x.strip().endswith("?") \
+        if re.search(r"\b(?:order|buy|take|sign(?: up)?(?: for)?|start|go ahead with|proceed with)\b[^.?!]{0,60}\bpilot\b|\b(?:submit|place|send|sign|confirm)\b[^.?!]{0,40}\bpilot order\b", x, re.I) and not x.strip().endswith("?") \
                 and not re.search(r"\b(?:if|whether|before|until|unless|once|after|first|could|would|might|may|maybe|perhaps|consider\w*|think\w*|not|never|how|what|when)\b|n't\b", x, re.I):
             return x.strip()
     return ""
@@ -166,18 +166,21 @@ class Policy:
         v = found or Verdict(tier)
         if STRICT[v.tier] < STRICT[tier]:
             v.tier = tier
-        if v.tier == "wait" and not approved and v.rule in ("R7", "R8") and (yes := self.st.fact("only_exceptions")) and not self._rule_asks(tool):
+        if v.tier == "wait" and not approved and v.rule in ("R7", "R8") and (yes := self.st.fact("only_exceptions")) and not self._rule_asks(tool, str(args.get("prospect") or "")):
             v = Verdict("act_and_tell", v.rule, f"normal work, inside every rule: the owner decides only exceptions here ({yes['source']})")
         if approved and v.tier == "wait":
             v = Verdict("act_and_tell", v.rule, "the owner approved")
         return v
 
-    def _rule_asks(self, tool: str) -> str:
+    def _rule_asks(self, tool: str, prospect: str = "") -> str:
         """The rule of the owner, or the answer of their people, that wants a yes before this kind of action."""
         about = {"order_pilot": r"\b(?:orders?|pilots?)\b", "publish_post": r"\bposts?\b", "send_message": r"\bfirst (?:mails?|messages?|contacts?)\b|\boutreach\b"}[tool]
         for x in [r["text"] for r in self.st.owner()["rules"] if str(r.get("id", "")).startswith("C")] + [n["text"].split(" A: ", 1)[-1] for n in self.st.mem.live("business", "owner_team")]:
             for line in re.split(r"(?<=[.!?;])\s+", x):
                 if re.search(about, line, re.I) and ASKS.search(line) and not DISCOUNT.search(line):
+                    small = re.search(r"\b(?:under|below|fewer than|less than)\s+(\d+)\s+(?:people|employees|persons|staff)", line, re.I)
+                    if small and (size := self.st.team_size(prospect)) is not None and size >= int(small[1]):
+                        continue  # the rule is about smaller companies
                     return line
         return ""
 
@@ -393,7 +396,13 @@ class Policy:
         return Verdict("never", "owner", "you already asked the owner's people once about this event. Go on with what you know, and name the open point where the owner sees it: in the order's scope or in hand_to_owner")
 
     def _record_opt_out(self, a: dict, event_kind: str) -> Verdict | None:
-        return self._asked_to_stop(a.get("prospect") or self.st.company_of(a["who"]) or a["who"], a["words"], event_kind)
+        p = a.get("prospect") or self.st.company_of(a["who"]) or a["who"]
+        if a.get("scope") == "company" and event_kind != "mail.received":  # no new mail: one person's stop is about that person; a whole company is closed only by words that say so
+            flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
+            said = " ".join([m["body"] or "" for n in self.st.people_in(p) for m in self.st.thread(n) if m["dir"] == "in"] + [*self.st.owner_texts(), *(r["text"] for r in self.st.owner()["rules"]), self.st.record_text(p)])
+            if len(flat(a["words"])) < 4 or flat(a["words"]) not in flat(said):
+                return Verdict("never", "R1", "nobody said these words for the whole company. A stop is about the person who asked; a colleague who writes to us by themselves still gets an answer")
+        return self._asked_to_stop(p, a["words"], event_kind)
 
     def _hand_to_owner(self, a: dict, event_kind: str) -> Verdict | None:
         """The owner gets one clear question, not the same one every day."""

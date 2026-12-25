@@ -63,7 +63,7 @@ def test_a_call_and_an_order_from_one_mail(strict):
     strict.write("p1-mail", "p1_cto", READY, T["mail"])
     k = strict.market
     assert list(k.books.values()) == ["p-d1-1000"] and k.leads["p1"]["stage"] == "call_booked"
-    assert [(a["amount"], a["subject"][:6], a["channel"]) for a in k.approvals.values()] == [(400000, "pilot-", "#practice-approvals")] and not k.orders
+    assert [(a["amount"], a["subject"], a["channel"]) for a in k.approvals.values()] == [(400000, "p1", "#practice-approvals")] and not k.orders
     k.approvals["ap_1"]["status"] = "approved"
     strict.deliver("t1", "tick", {}, T["stop"])  # the decision never came as an event: the agent looks for it
     strict.deliver("d1", "approval.decided", {"approval_id": "ap_1", "decision": "approved"}, T["stop"])  # and then it comes after all, two times

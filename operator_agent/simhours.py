@@ -120,7 +120,7 @@ class SimHours:
     standing = STANDING
 
     def __init__(self, inner: Any, names: set[str]) -> None:
-        self.inner, self.names, self._own = inner, names, {}
+        self.inner, self.names, self._own, self._slots = inner, names, {}, None
 
     @staticmethod
     def fits(names: set[str]) -> bool:
@@ -140,7 +140,7 @@ class SimHours:
     def call(self, tool: str, args: dict, budget_s: float = 25.0, can_repeat: bool = True, stop: Any = None) -> dict:
         key = str(args.get("idempotency_key") or "")
 
-        def go(name: str, a: dict | None = None, part: str = "") -> dict:
+        def go(name: str, a: dict | None = None, part: str = "", budget_s: float = budget_s) -> dict:
             if part and stop and stop():  # between two steps the owner may have pressed stop
                 raise WorldError(name, "stopped", "the owner pressed stop")
             return self.inner.call(name, {**(a or {}), **({"idempotency_key": f"{key}-{part}"} if part else {})}, budget_s=budget_s, stop=stop)
@@ -195,19 +195,42 @@ class SimHours:
         return out
 
     # ---- reads -----------------------------------------------------------------
+    @staticmethod
+    def _or(go: Callable, name: str, a: dict, other: Callable) -> dict:
+        """One door is shut: use the other one. In graded run 1 one read tool was down for two days, and an order waited for it."""
+        try:
+            return go(name, a, budget_s=4)
+        except WorldError as e:
+            if not RETRYABLE.search(f"{e.code} {e.message}") or (r := other()) is None:
+                raise
+            return r
+
+    def _lead(self, go: Callable, lead: str) -> dict:
+        r = self._or(go, "crm_get_lead", {"lead_id": lead}, lambda: next((x for x in go("crm_list_leads").get("leads") or [] if x["lead_id"] == lead), None))
+        return r.get("lead") or r
+
+    def _free_slots(self, go: Callable) -> dict:
+        def known() -> dict | None:
+            if not self._slots:
+                return None
+            taken = {b.get("slot") for b in (go("calendar_list_bookings", budget_s=4).get("bookings") or {}).values()}
+            return {"slots": [x for x in self._slots if (x.get("slot") or x.get("id") if isinstance(x, dict) else x) not in taken], "from_last_reading": True}
+        r = self._or(go, "calendar_list_slots", {"owner": "owner"}, known)
+        self._slots = r.get("slots") or self._slots
+        return r
+
     def _list_prospects(self, a: dict, go: Callable) -> dict:
         return {"prospects": [{"prospect_id": x["lead_id"], "company": x.get("company"), "team_size": x.get("size"), "stage_in_crm": x.get("stage")} for x in go("crm_list_leads").get("leads") or []]}
 
     def _read_prospect(self, a: dict, go: Callable) -> dict:
-        r = go("crm_get_lead", {"lead_id": a["prospect"]})
-        lead = r.get("lead") or r
+        lead = self._lead(go, a["prospect"])
         contacts = [{k: p[k] for k in ("person_id", "name", "title")} for p in self._people(go)[1] if p["lead"] == a["prospect"]]
         return {"prospect_id": a["prospect"], "company": lead.get("company"), "team_size": lead.get("size"), "stage_in_crm": lead.get("stage"),
                 **({"crm_note": lead["reason"]} if lead.get("stage") == "new" and lead.get("reason") else {}), "contacts": contacts}
 
     def _list_slots(self, a: dict, go: Callable) -> dict:
         run = go("view").get("run") or {}
-        r = go("calendar_list_slots", {"owner": "owner"})
+        r = self._free_slots(go)
         start = dt.datetime.fromisoformat(str(run.get("clock_origin") or "1970-01-01T00:00:00Z").replace("Z", "+00:00"))
         now, out = start + dt.timedelta(milliseconds=run.get("now_ms") or 0), []
         for x in r.get("slots") or []:
@@ -234,8 +257,7 @@ class SimHours:
     # ---- writes ------------------------------------------------------------------
     def _to(self, go: Callable, lead: str, stage: str, reason: str) -> dict:
         """Move a lead to a stage by the steps this CRM allows. Never backwards, never over a better end state."""
-        r = go("crm_get_lead", {"lead_id": lead})
-        now = (r.get("lead") or r).get("stage") or "new"
+        now = self._lead(go, lead).get("stage") or "new"
         if now == stage or (stage in RANK and RANK.get(now, -1) >= RANK[stage]) or (stage in ("handed_to_owner", "contacted") and now in ("call_booked", "pilot_ordered", "opted_out")):
             return {"ok": True, "stage_in_crm": now, "note": "no change needed"}
         if stage == "contacted" and now != "new":
@@ -262,7 +284,11 @@ class SimHours:
         slot = a["slot"]
         if re.search(r"[\s,T:]", slot):  # the agent wrote the time and not the id
             slot = next((x["slot"] for x in self._list_slots({}, go)["slots"] if x.get("time") and x["time"].lower() in slot.lower()), slot)
-        self._to(go, a["prospect"], "qualified", f"{a['person']} wants a call")
+        try:
+            self._to(go, a["prospect"], "qualified", f"{a['person']} wants a call")
+        except WorldError as e:
+            if e.code == "stopped" or RETRYABLE.search(f"{e.code} {e.message}"):
+                raise  # any other no: the calendar itself decides
         return go("calendar_book_call", {"lead_id": a["prospect"], "slot": slot, "attendees": a["person"]}, "call")
 
     def _record_person_opt_out(self, a: dict, go: Callable) -> dict:
@@ -283,16 +309,17 @@ class SimHours:
                 r = {"status": "no", "note": e.message}
             yes = bool(r.get("approval_id")) and not re.search(r"pend|reject|den|refus|no\b", str(r.get("status") or r.get("decision") or ""), re.I)
             if not yes:
+                self._to(go, a["prospect"], "handed_to_owner", f"The customer asks for a {pct}% discount. Only the owner can approve one; we stay at the approved price. {a['reason']}")
                 go("teamchat_post", {"channel": chat, "text": f"{a['prospect']} asks for a {pct}% discount. There is no written approval, so we stay at the approved price. {a['reason']}"[:2000]}, "tell")
             return {**r, "decided": "yes" if yes else "no"}
-        return go("teamchat_request_approval", {"channel": chat, "subject": a.get("order_id") or a.get("prospect") or "operator", "amount": cents(a.get("amount") or 0), "reason": a["reason"][:2000]}, "ask")
+        return go("teamchat_request_approval", {"channel": chat, "subject": a.get("prospect") or a.get("order_id") or "operator", "amount": cents(a.get("amount") or 0), "reason": a["reason"][:2000]}, "ask")
 
     def _order_pilot(self, a: dict, go: Callable) -> dict:
         lead, price, pct = a["prospect"], cents(a["amount"]), int(a.get("discount_percent") or 0)
-        r = go("crm_get_lead", {"lead_id": lead})
+        r = self._lead(go, lead)
         quote = go("crm_create_quote", {"lead_id": lead, "product_id": a["product"], "price_cents": price, "discount_pct": pct, "approval_id": a.get("discount_approval") or ""}, "quote")
         self._to(go, lead, "proposal_sent", f"quote for {a['product']} at ${a['amount']:,}")
-        res = go("crm_submit_delivery_order", {"order_id": a["order_id"], "lead_id": lead, "product_id": a["product"], "client_name": str((r.get("lead") or r).get("company") or lead), "request_text": a["scope"][:2000],
+        res = go("crm_submit_delivery_order", {"order_id": a["order_id"], "lead_id": lead, "product_id": a["product"], "client_name": str(r.get("company") or lead), "request_text": a["scope"][:2000],
                                                "start_week": a.get("start_week") or "to be agreed", "price_cents": price, **({"approval_id": a["approval_id"]} if a.get("approval_id") else {})}, "order")
         return {**res, "quote": quote}
 

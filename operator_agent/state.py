@@ -82,7 +82,13 @@ class RunState:
         main = next((m for i in ids if (m := self.s.get(f"who:{self.run}", i))), ids[0])
         for i in ids:
             self.s.put_first(f"who:{self.run}", i, main)
+        self.s.put(f"alias:{self.run}", main, list(dict.fromkeys([*self.s.get(f"alias:{self.run}", main, []), *ids])))
         return main
+
+    def record_id(self, name: str) -> str:
+        """The id under which the world's own record knows this person. A stop saved under a mail address would not close the id."""
+        n = self.who(name)
+        return next((i for i in [n, *self.s.get(f"alias:{self.run}", n, [])] if "@" not in i), n)
 
     def who(self, name: str) -> str:
         n = clean_address(name)
@@ -178,6 +184,10 @@ class RunState:
             if re.search(rf"(?<!\w){re.escape(x)}(?!\w)", text, re.I):
                 return f"{who}: {k} was '{x}', now '{y}'"
         return ""
+
+    def team_size(self, prospect: str) -> int | None:
+        m = re.search(r"team_size\W{1,4}(\d+)", self.record_text(prospect))
+        return int(m[1]) if m else None
 
     def record_text(self, prospect: str) -> str:
         return self.s.get(f"record_text:{self.run}", prospect.strip().lower(), "")

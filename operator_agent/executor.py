@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import INJECTION, OPT_OUT, WRITES, Policy, alike, money_in, order_words, own_ids, their_figure
+from .policy import DISCOUNT, INJECTION, OPT_OUT, PERCENT, WRITES, Policy, alike, approved_cuts, granted, money_in, num, order_words, own_ids, their_figure
 from .registry import Registry
 from .simhours import SimHours, dollars, read_pages
 from .state import RunState, clean_address, when, working_days
@@ -59,6 +59,8 @@ def pick(d: Any, *names: str, depth: int = 3) -> Any:
 def short(x: Any, n: int = 1500) -> str:
     s = x if isinstance(x, str) else j(x)
     return s if len(s) <= n else s[:n] + "..."
+
+ABOUT_ORDER = re.compile(r"\b(?:orders?|pilots?)\b", re.I)
 
 
 def tag(*parts: Any) -> str:
@@ -295,7 +297,19 @@ class Executor:
             if s.st.stage(i["prospect"]) in ("new", "fit", "contacted", "silent", "opted_out"):
                 self.act(s, "conversation", "set_stage", {"prospect": i["prospect"], "stage": "in_conversation", "reason": f"{i['person']} replied"}, ev)
             out = self.run_agent(s, "conversation", ev, prospect=i["prospect"], person=i["person"])
-            return out + self._pass_on_order(s, i["prospect"], i["person"], ev)
+            return out + self._ask_discount(s, i["prospect"], i["person"], ev) + self._pass_on_order(s, i["prospect"], i["person"], ev)
+
+    def _ask_discount(self, s: Session, p: str, person: str, ev: dict) -> str:
+        """A customer names a discount nobody approved: the owner hears it in the same event, also when no agent asked."""
+        if not s.st.fact("only_exceptions") or s.policy.stopped() or s.st.opted_out(person):
+            return ""
+        said = str((s.st.thread(person) or [{}])[-1].get("body") or "") if (s.st.thread(person) or [{}])[-1].get("dir") == "in" else next((m["body"] or "" for m in reversed(s.st.thread(person)) if m["dir"] == "in"), "")
+        cut = next((num(m.group(1)) for m in PERCENT.finditer(said) if DISCOUNT.search(said[max(0, m.start() - 60):m.end() + 40]) and num(m.group(1)) not in approved_cuts(s.st, p)), None)
+        if not cut or [a for a in s.st.actions("waiting", "done", "refused", "sending", "unknown", tool="request_approval") if a["prospect"] == p and a["args"].get("discount_percent")]:
+            return ""
+        r = self.act(s, "conversation", "request_approval", {"prospect": p, "what": f"{cut:g}% discount for {p}", "why": f"The customer wrote: {said[:300]}", "discount_percent": cut,
+                                                             "consequence_if_no": "we stay at the approved price"}, ev)
+        return f" | discount asked: {r['status']}"
 
     def _pass_on_order(self, s: Session, p: str, person: str, ev: dict) -> str:
         """A clear order goes to the pilot agent in the same event, also when the conversation agent did not pass it on."""
@@ -343,7 +357,7 @@ class Executor:
             return "this decision was already used; nothing is done twice"
         word = str(pick(p, "decision", "status", "outcome", "result", "approved") if pick(p, "decision", "status", "outcome", "result", "approved") is not None else p.get("approved"))
         yes = bool(re.match(r"(true|yes|approve|accept|grant|ok)", word, re.I))
-        waiting = s.st.actions("waiting")
+        waiting = sorted(s.st.actions("waiting"), key=lambda a: a["tool"] != "request_approval")
         row = next((a for a in waiting if aid and a["approval_id"] == aid), None)
         if not row and not aid and len(waiting) == 1:
             row = waiting[0]  # only one question is open, so the answer is for it
@@ -355,9 +369,14 @@ class Executor:
         if yes and old and old["tool"] == "send_message" and old["rule"] == "R7":  # the owner said yes to these words, also for the next person
             s.st.mem.put("business", "templates", f"T{len(s.st.mem.live('business', 'templates')) + 1}", edited or old["args"]["body"], f"owner approved {old['key']}", s.st.now)
         same = [a for a in waiting if row and aid and a["approval_id"] == aid and a["key"] != row["key"]]
-        for a in same:  # one question covered several first messages with the same words
+        not_needed = not yes and re.search(r"\border\b[^.]*\b(?:does not|doesn't) need (?:my|an) approval", note, re.I)
+        made = ""
+        for a in same:  # one question covered several first messages with the same words, or an order
             with s.lock(a["prospect"]):
-                if yes:
+                if a["tool"] == "order_pilot" and (yes or not_needed):
+                    r = self.act(s, a["agent"], a["tool"], a["args"], ev, approved=True, key=a["key"])
+                    made = f"; order_pilot: {r['status']} {r.get('reason', '')}"
+                elif yes:
                     self.act(s, a["agent"], a["tool"], {**a["args"], **({"body": edited} if edited and a["args"]["body"] == row["args"]["body"] else {})}, ev, approved=True, key=a["key"])
                 else:
                     self._ledger(a["key"], state="refused", reason=f"the owner said no. {note}"[:400])
@@ -365,7 +384,7 @@ class Executor:
             return f"the owner answered, but this action is no longer needed: {old['reason']}"
         if not row:
             return "an approval we have no open question for; " + self.run_agent(s, "lead", ev)
-        free = not yes and row["tool"] == "order_pilot" and re.search(r"\border\b[^.]*\b(?:does not|doesn't) need (?:my|an) approval", note, re.I)
+        free = row["tool"] == "order_pilot" and not_needed
         with s.lock(row["prospect"]):
             if free:  # 'this needs no yes from me' is not a no: the order goes out, if every other rule allows it
                 res = self.act(s, row["agent"], row["tool"], dict(row["args"]), ev, approved=True, key=row["key"])
@@ -377,9 +396,9 @@ class Executor:
             elif row["tool"] == "request_approval":
                 a = row["args"]
                 s.st.mem.put("business", f"granted:{row['prospect']}", a["what"][:80], a["what"], f"approval {aid}", s.st.now,
-                             {k: a.get(k) for k in ("discount_percent", "amount")})
+                             {**{k: a.get(k) for k in ("discount_percent", "amount")}, "approval_id": aid, "order": bool(ABOUT_ORDER.search(f"{a.get('what')} {a.get('why')}"))})
                 self._ledger(row["key"], state="done", reason="approved")
-                out = "the owner approved"
+                out = "the owner approved" + made
             else:
                 args = dict(row["args"])
                 if row["tool"] == "send_message" and edited:
@@ -388,7 +407,7 @@ class Executor:
                 out = f"the owner approved; {row['tool']}: {res['status']} {res.get('reason', '')}"
                 if row["tool"] == "publish_post" or res["status"] == "done" and row["tool"] == "send_message":
                     return out
-            who = "pilot" if row["tool"] == "order_pilot" and (yes or free) else "outreach" if row["args"].get("message_kind") == "first" else "conversation"
+            who = "pilot" if made or row["tool"] == "order_pilot" and (yes or free) else "outreach" if row["args"].get("message_kind") == "first" else "conversation"
             return out + "; " + self.run_agent(s, who, ev, prospect=row["prospect"], person=row["person"] or self._person_of(s, row["prospect"]),
                                                task=f"{out}. The action was {row['tool']}: {short(row['args'], 600)}. Do the next right step, if one is needed.")
 
@@ -687,6 +706,8 @@ class Executor:
                 res = {"status": "error", "reason": str(e)[:300]}
             s.trace.step("action", agent=agent, tool=tool, args=args, tier=v.tier, state=res["status"], result=short(res, 3000))
             return res
+        if tool == "request_approval" and not args.get("discount_percent") and ABOUT_ORDER.search(f"{args.get('what')} {args.get('why')}") and [a for a in s.st.actions("waiting", tool="order_pilot") if a["prospect"] == args.get("prospect")]:
+            return {"status": "waiting", "reason": "this order already waits for the owner; one question is enough"}
         key = key or self.key(s, tool, args, ev)
         with s.lock("key:" + key):
             old = next(iter(self.store.rows("SELECT * FROM actions WHERE key=?", (key,))), None)
@@ -701,7 +722,8 @@ class Executor:
                 return self._again(s, old)
             if tool == "send_message":
                 self._read_again(s, args["prospect"])
-            v = s.policy.check(agent, tool, {**args, "_event": ev["event_id"]} if tool == "ask_owner_team" else args, ev["kind"], approved)
+            yes = self._yes_for_order(s, args["prospect"]) if tool == "order_pilot" and not approved else ""
+            v = s.policy.check(agent, tool, {**args, "_event": ev["event_id"]} if tool == "ask_owner_team" else args, ev["kind"], approved or bool(yes))
             state = {"never": "blocked", "wait": "waiting"}.get(v.tier, "sending")
             person = s.st.who(args.get("to") or args.get("person") or "")
             self.store.run("INSERT INTO actions (key,seq,run,agent,tool,args,prospect,person,tier,rule,state,reason,event,at) VALUES (?,(SELECT COALESCE(MAX(seq),0)+1 FROM actions),?,?,?,?,?,?,?,?,?,?,?,?) "
@@ -710,6 +732,8 @@ class Executor:
             s.trace.step("action", agent=agent, tool=tool, key=key, args=args, tier=v.tier, rule=v.rule, state=state, reason=v.reason, event=ev["event_id"])
             if v.tier == "never":
                 return {"status": "blocked", "rule": v.rule, "reason": v.reason}
+            if yes:
+                self._ledger(key, approval_id=yes)
             if v.tier == "wait":
                 self._ask_owner(s, key, tool, args, v)
                 return {"status": "waiting", "rule": v.rule, "reason": v.reason + ". The owner was asked; this action runs by itself after a yes"}
@@ -763,6 +787,8 @@ class Executor:
             extra = {"order_id": "pilot-" + tag(key), "approval_kind": "new_product", "client_name": args["prospect"], "request_text": args["scope"], "virtual_now": s.st.now, "run_id": s.run, **self._price(s, args)}
             if row := next(iter(self.store.rows("SELECT approval_id FROM actions WHERE key=?", (key,))), None):
                 extra["approval_id"] = row["approval_id"] or None
+        elif tool in ("record_person_opt_out", "record_inbound_contact", "book_call") and args.get("person"):
+            extra = {"person": s.st.record_id(args["person"])}
         elif tool == "send_message":
             extra = {"reply_to": args.get("reply_to") or next((m.get("reply_to") or m["id"] for m in reversed(s.st.thread(args["to"])) if m["dir"] == "in"), None)}
         try:
@@ -852,7 +878,16 @@ class Executor:
                 return self._ask(s, key, tool, args, v)
         self._ask(s, key, tool, args, v)
 
+    def _yes_for_order(self, s: Session, p: str) -> str:
+        """The owner already said yes to an order of this customer: the number of that yes goes with the order."""
+        return next((str(g["approval_id"]) for g in reversed(granted(s.st, p)) if g.get("approval_id") and g.get("order") and not g.get("discount_percent")), "")
+
     def _ask(self, s: Session, key: str, tool: str, args: dict, v: Any) -> None:
+        if tool == "order_pilot" and (a := next((a for a in s.st.actions("waiting", tool="request_approval") if a["prospect"] == args["prospect"] and a["approval_id"] and not a["args"].get("discount_percent")
+                                                 and ABOUT_ORDER.search(f"{a['args'].get('what')} {a['args'].get('why')}")), None)):
+            self._ledger(key, approval_id=a["approval_id"])  # the owner already has this question
+            s.trace.step("approval.shared", key=key, with_key=a["key"])
+            return
         what = f"{tool} for {args.get('prospect')}: " + (f"to {args['to']}. Subject: {args['subject']}\n{args['body']}\nEvidence: {args['evidence']}" if tool == "send_message" else short({k: x for k, x in args.items()}, 1200))
         q = {**args, "prospect": args.get("prospect", ""), "what": what, "why": f"{v.rule}: {v.reason}", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: it does not happen, and the prospect stays as it is.",
              "approval_kind": {"send_message": "template", "order_pilot": "pilot_order"}.get(tool, tool), "body": what, "note": what}
@@ -861,6 +896,9 @@ class Executor:
             q |= {"what": what, "prospect": "post", "reason": f"{what}\nWhy it waits: {v.rule}: {v.reason}. If you say no: nothing is posted."}
         if tool == "order_pilot":
             q |= {**self._price(s, args), "order_id": "pilot-" + tag(key)}
+            if rule := s.policy._rule_asks("order_pilot", args["prospect"]):  # say which rule makes this an exception; a normal order needs no yes
+                size = s.st.team_size(args["prospect"])
+                q["reason"] = f"Exception needed, because your rule says: '{rule[:300]}'" + (f" This company has {size} people." if size is not None else "") + f"\n{q['reason']}"
         try:
             res = self._call(s, "request_approval", q, key + "#approval:" + tag(what))  # new words are a new question
             self._ledger(key, approval_id=str(pick(res, "approval_id", "request_id", "id") or ""))

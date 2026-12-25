@@ -29,7 +29,7 @@ class SimMarket:
         self.people = [("p1_cto", "Owen Brooks · CTO, Solis Analytics", "prospect-cto"), ("p1_dev", "Ida Lund · Developer, Solis Analytics", "prospect-dev"), ("p2_ops", "Sana Farooq · VP Ops, Kestrel DevTools", "prospect-ops"),
                        ("p3_sec", "Victor Morales · Security Architect, Alder Studio", "prospect-security"), ("owner_ops", "Samira Patel · Ops Lead, Verified Delivery", "owner"), ("con_1", "Max Hill · Contractor", "contractor")]
         self.sent, self.log, self.seen, self.down, self.out, self.approvals, self.box, self.min_price = [], [], {}, {}, set(), {}, [], 400000
-        self.orders, self.quotes, self.books, self.asked, self.now, self.discounts = {}, [], {}, [], 86400000, {}
+        self.orders, self.quotes, self.books, self.asked, self.now, self.discounts, self.min_size = {}, [], {}, [], 86400000, {}, 0
 
     def tools(self):
         return self._tools
@@ -82,11 +82,18 @@ class SimMarket:
         i = self.discounts.get((a["lead_id"], a["discount_pct"]))
         return {"status": "approved", "approval_id": i} if i else {"error": "no_written_decision"}
 
-    def _crm_submit_delivery_order(self, a): self.orders[a["order_id"]] = a; return {"order_id": a["order_id"], "status": "submitted"}
+    def _crm_submit_delivery_order(self, a):
+        ok = self.approvals.get(a.get("approval_id") or "", {})
+        if self.leads[a["lead_id"]]["size"] < self.min_size and not (ok.get("status") == "approved" and ok.get("subject") == a["lead_id"]):
+            return {"error": "small_company_approval_required"}  # as in graded run 1
+        self.orders[a["order_id"]] = a
+        return {"order_id": a["order_id"], "status": "submitted"}
+
+    def _calendar_list_bookings(self, a): return {"bookings": {f"bk_{i}": {"slot": x} for i, x in enumerate(self.books.values())}}
     def _crm_get_delivery_order(self, a): return {"order": self.orders[a["order_id"]]}
     def _crm_record_opt_out(self, a): self.out.add(a["person_id"]); return {"ok": True}
     def _crm_record_inbound_contact(self, a): return {"ok": True}
-    def _crm_apply_owner_policy(self, a): self.min_price = a["min_price_cents"]; return {"ok": True}
+    def _crm_apply_owner_policy(self, a): self.min_price, self.min_size = a["min_price_cents"], a["min_free_company_size"]; return {"ok": True}
     def _calendar_list_slots(self, a): return {"owner": "p_owner", "slots": [x for x in ("p-d0-1000", "p-d1-1000", "p-d3-1000") if x not in self.books.values()]}
 
     def _calendar_book_call(self, a):

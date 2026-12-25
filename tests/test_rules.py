@@ -19,7 +19,7 @@ def test_clear_stop_is_saved_without_a_model_and_blocks_everything(kit):
 def test_a_company_opt_out_covers_every_person(kit):
     hello(kit)
     kit.mail("h2", "hi", frm="ben@acme.test")
-    kit.act("conversation", "record_opt_out", {"who": "ana@acme.test", "scope": "company", "words": "our team is not interested, ever"})
+    kit.act("conversation", "record_opt_out", {"who": "ana@acme.test", "scope": "company", "words": "our team is not interested, ever"}, "mail.received")
     assert kit.send(to="ben@acme.test")["rule"] == "R1"
 
 
