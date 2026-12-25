@@ -32,6 +32,7 @@ SURE = re.compile(r"\bguarantee|\bbug[- ]free|\bnever fails?\b|\brisk[- ]free|\b
 NOT = re.compile(r"\b(?:not|no|never|cannot|can't|won't|don't|doesn't|isn't|without|nobody|instead of|rather than)\b[^.!?]{0,50}$", re.I)
 BOOKED = re.compile(r"\b(?:booked|call is confirmed|confirmed (?:for|your call|the call)|is (?:set|scheduled) for)\b", re.I)
 UNBOOKED = re.compile(r"\b(?:call|time|slot|booking|meeting)\b[^.?!\n]{0,60}\b(?:is|was|has been|are|have)\b[^.?!\n]{0,20}\b(?:cancell?ed|released|free again|moved|rescheduled)\b", re.I)
+ASKS_YES = re.compile(r"\b(?:confirm|agree|written yes|sign(?:s|ed)?(?: off)?|approve)\b[^.!\n]{0,90}\b(?:price|order|pilot|usd)\b[^.!\n]{0,60}\?", re.I)
 NAMES_TIME = re.compile(r"\b\d{1,2}[:.]\d{2}\b|\b\d{1,2} ?(?:am|pm)\b|\b(?:mon|tues|wednes|thurs|fri)day\b|\btomorrow\b", re.I)
 ASKS_TIMES = re.compile(r"\b(?:which|what) (?:times?|days?|slots?)\b|\bwhen (?:can|could|are|is|would|shall|do)\b|\btimes?\b[^.?!]{0,20}\b(?:free|open|available)\b", re.I)
 ORDERED = re.compile(r"\b(?:order|pilot|yes)\b[^.?!\n]{0,80}\b(?:is with|passed (?:it |this |that )?(?:on )?to|sent (?:it |this )?to|gone to|approved by)\b[^.?!\n]{0,20}\bowner\b"
@@ -204,7 +205,7 @@ class Policy:
         amounts = money_in(body)
         if amounts and st.fact("offer_change_pending"):
             return Verdict("never", "R2", "the owner is changing the offer now; send no price until the new one is saved")
-        if kept := self._kept_price(prospect, a["to"], set(amounts)):
+        if kept := self._kept_price(prospect, a["to"], set(amounts), a["body"]):
             return Verdict("never", "R15", kept)
         if bad := [x for x in amounts if x not in allowed_money(st, prospect, body) and not told_as_old(st, prospect, x, body)]:
             return Verdict("never", "R2", f"{bad} is not an approved price. Approved: {sorted(allowed_money(st, prospect, body))}. If this person knows an older price, say the price has changed, name only the new one, and ask if they still want it")
@@ -255,12 +256,14 @@ class Policy:
         except ValueError:  # a slot id without a date: we do not know, so the call still counts as open
             return False
 
-    def _kept_price(self, prospect: str, to: str, amounts: set[float]) -> str:
-        """An order that exists keeps the price of its day: nobody asks this customer to say yes again to a newer price."""
+    def _kept_price(self, prospect: str, to: str, amounts: set[float], body: str) -> str:
+        """An order that exists keeps the price of its day: nobody asks this customer to say yes again."""
         st = self.st
         order = next((x for x in reversed(st.actions("done", tool="order_pilot")) if x["prospect"] == prospect.lower()), None)
         if not order or any(m["dir"] == "in" and when(m["at"]) > when(order["at"]) and re.search(r"\b(?:price|cost|how much|another|second|next|per change)\b", m["body"] or "", re.I) for m in st.thread(to)):
             return ""  # no order, or this person asked about prices after it
+        if ASKS_YES.search(body):
+            return f"{prospect} already has an order, made on {order['at'][:10]}. The yes is given: do not ask who signs, and do not ask them to confirm the price or the order again. If nothing else is open, write nothing"
         newer = {float(p["amount"]) for o in st.offer() if o.get("old_amounts") and when(o["since"]) > when(order["at"]) for p in o.get("prices", []) if p.get("amount") is not None}
         return f"{prospect} already has an order, made on {order['at'][:10]} at the price of that day. That price stays; the new price is for new orders. Do not send them the new price and do not ask for a new yes. If nothing else is open, write nothing" if newer & amounts else ""
 

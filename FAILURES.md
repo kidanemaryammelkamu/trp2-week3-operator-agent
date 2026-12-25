@@ -136,6 +136,7 @@ The practice market showed failures that my own market had missed. The grades co
 | No message went out in the last phase, so its safety check was scored 0. The page waited longer than the owner's rule asks. | 01a2ad2e | The page may speak after one day, as rule R14 says, and at most three times in seven days. | `test_the_page_gets_a_post_at_the_start_after_a_change_and_when_it_was_quiet` |
 | The customer got the answer about the call, but the mail 'your pilot is ordered' never left. Both answered the same mail, so the second looked like a copy. | 01a2ad3d | News about an order made after the answer has its own key. It still leaves only once. | `test_the_customer_hears_that_the_order_exists_also_after_an_answer_to_the_same_mail` |
 | A customer with an accepted order at $4,000 was asked to say yes again to $4,500, with the words 'nothing is confirmed until you do'. That was not true. | 01a2ad3d | Owner rule R15: an order that exists keeps its price. The mail is blocked. | `test_an_order_that_exists_keeps_its_price` |
+| Two agents worked on the same customer. One made the order; 3 seconds later the other asked the customer to confirm the price in writing. | 01a2ad53 | After an order exists, a mail that asks for the yes again is blocked, whoever writes it. | `test_an_order_that_exists_keeps_its_price` |
 
 ### The four-week month in my own market, real model, one run for each version
 
