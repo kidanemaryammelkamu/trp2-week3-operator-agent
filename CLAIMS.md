@@ -1,0 +1,42 @@
+# What I claim, what backs it, and what is not solved
+
+## 1. Claims
+
+| Claim | File that shows it |
+|---|---|
+| Five agents did the same work with fewer tokens and less money than one agent; the difference in passed cases is small | [five](evals/results/real-c9ce2a6.json), [one](evals/results/real-one-agent.json) |
+| A new product needs a new entry and no new code | [backlog-review.json](registry/products/backlog-review.json), test `test_a_new_product_needs_only_a_new_entry` in [tests/test_records.py](tests/test_records.py) |
+| An entry that breaks its schema is refused, and a child agent cannot loosen a rule | test `test_a_bad_entry_is_refused_and_a_child_cannot_loosen` |
+| Each agent sees only its part of the facts | [CONTEXT.md](CONTEXT.md), sizes measured from the [traces](traces) |
+| A promise is not lost when old mail is shortened | test `test_a_promise_survives_when_old_mail_is_cut` |
+| Memory can be replaced and forgotten | [memory/](memory), test `test_memory_replaces_and_forgets` |
+| No mail and no order is repeated after a crash or a lost answer | [tests/test_crash_and_stop.py](tests/test_crash_and_stop.py), [RESULTS.md](RESULTS.md) part 4 |
+| Nobody gets a mail after a clear stop | [RESULTS.md](RESULTS.md) part 4, counted on the market's side |
+| Every mail with a claim about a product names its evidence | [RESULTS.md](RESULTS.md) part 3 |
+| Every action passes one policy check | [policy.py](operator_agent/policy.py), [AUTONOMY.md](AUTONOMY.md) |
+| A weekly forecast is compared with what happened, by code | test `test_the_weekly_forecast_is_counted_and_becomes_a_lesson` in [tests/test_first_month.py](tests/test_first_month.py) |
+| Every fix has a result before and after | [FAILURES.md](FAILURES.md) |
+| The Sim Hours practice market went from 31 to 100 | [grades](evals/results/simhours), [FAILURES.md](FAILURES.md) part 3 |
+
+## 2. Known gaps
+
+**About the evidence**
+- Nothing here was shown on a real customer. All companies, people and replies are simulated.
+- I wrote my own market and my own cases. They test what I thought of. Sim Hours found mistakes that my market had missed (FAILURES.md, part 3).
+- In my market a pilot order goes to a stand-in for the Factory front door. The Week 2 harness itself was not started by these orders.
+- The backlog review was offered and discussed, but its delivery by hand was never done.
+- A model does not answer the same way each time. A case that passed three of three can still fail one day. Months were run once for each version, so a small difference between two months can be chance.
+
+**About the system**
+- The rules that read text (a stop, a claim, a hidden instruction, a clear order) are word patterns, in English only. An unusual sentence can pass them. The second guard is the model's own instruction, and that one can fail.
+- Not every hidden instruction is noticed and logged. The protection is that no agent that reads mail holds a tool to change a price, a rule or an order.
+- One process on one laptop with one database file. If the laptop is off, nobody answers; the work goes on after the restart.
+- A booked call cannot be cancelled or moved by the system. The owner must do it.
+- Each week code compares the forecast with the ledger, and the result is a lesson in memory. A month has only a few such weeks: too few to say that the forecasts get better.
+- Most text sent to the model is the offer and the rules, repeated in every call (CONTEXT.md, part 5).
+
+## 3. A note to the owner
+
+You can let it answer mails, follow up and book calls alone: each of these is checked, and you are told. Keep your yes for first messages with new words, for pilot orders and for discounts, until you have read the mails of a few weeks and changed none.
+
+Before a real customer gets a mail, I would want three things: a person who reads every outgoing mail for the first two weeks, a real mailbox test with colleagues, and one pilot that the harness really delivers. If something looks wrong, create the file `state/STOP`. Everything stops before its next write.

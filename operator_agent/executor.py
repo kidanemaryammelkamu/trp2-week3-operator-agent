@@ -408,7 +408,8 @@ class Executor:
         self._ask_team(s)
         self._scan(s)
         self._close_silent(s, ev)
-        due, post = self.due(s), self._post(s, ev)
+        week = self._score_week(s)
+        due, post = self.due(s) + ([f"the week is over. {week} (lead)"] if week else []), self._post(s, ev)
         if not due and s.st.fact("ticked"):
             return "heartbeat: nothing needs work" + post
         s.st.set_fact("ticked", True)
@@ -416,7 +417,7 @@ class Executor:
         for m in orders:  # a customer who waits for an order needs no plan: straight to the pilot agent, before the lead looks
             s.trace.step("order.passed_on", prospect=m[1], event=ev["event_id"])
             self._job(s, {"agent": "pilot", "prospect": m[1], "task": m[2]}, ev, "", 0)
-        if orders and not (due := self.due(s)):
+        if orders and not (due := self.due(s) + ([f"the week is over. {week} (lead)"] if week else [])):
             return "heartbeat: the open orders are made" + post
         out = self.run_agent(s, "lead", {**ev, "payload": {**(ev.get("payload") or {}), "needs_work": due or ["first tick: look at the market and choose prospects"]}})
         if out.startswith("no model") or s.policy.stopped():
@@ -508,9 +509,6 @@ class Executor:
             if st.stage(p) in ("new", "fit") and not [a for a in st.actions("waiting", "done", tool="send_message") if a["prospect"] == p]:
                 out.append(f"{p}: {st.stage(p)}, nobody wrote to them yet (outreach)")
         out += [f"{p}: new in the market, nobody looked at them yet (research)" for p in st.fact("listed", []) if p not in seen and not st.fact(f"researched:{p}")]
-        for n in st.mem.live("work", "forecasts"):
-            if n["value"].get("due") and when(n["value"]["due"]) <= when(st.now) and not n["value"].get("scored"):
-                out.append(f"forecast to score: {n['text']}")
         return out[:40]
 
     # ================= the agent loop =================
@@ -1005,8 +1003,31 @@ class Executor:
         return {"status": "done"}
 
     def _do_forecast(self, s: Session, agent: str, tool: str, a: dict, ev: dict) -> dict:
-        s.st.mem.put("work", "forecasts", tag(a["about"]), f"{a['about']}: expect {a['expect']}", f"{agent} {ev['event_id']}", s.st.now, {"p": a.get("probability"), "due": a.get("due")})
+        s.st.mem.put("work", "forecasts", tag(a["about"]), f"{a['about']}: expect {a['expect']}", f"{agent} {ev['event_id']}", s.st.now, {"p": a.get("probability"), "due": a.get("due"), "calls": a.get("calls")})
         return {"status": "done"}
+
+    def _score_week(self, s: Session) -> str:
+        """Once a week code compares the forecast with the ledger. The result is a lesson that the next mails and plans see."""
+        st, start = s.st, s.st.fact("week_start")
+        if not start:
+            st.set_fact("week_start", st.now)
+            return ""
+        if when(st.now) - when(start) < dt.timedelta(days=7):
+            return ""
+        st.set_fact("week_start", st.now)
+        fresh = [a for a in st.actions("done", tool="send_message") if a["args"].get("message_kind") == "first" and when(a["at"]) >= when(start)]
+        heard = [a for a in fresh if any(m["dir"] == "in" and when(m["at"]) > when(a["at"]) for m in st.thread(a["person"]))]
+        calls = len({a["person"] for a in st.actions("done", tool="book_call") if when(a["at"]) >= when(start)})
+        told = [n for n in st.mem.live("work", "forecasts") if n["value"].get("calls") is not None and not n["value"].get("scored") and when(n["at"]) < when(st.now)]
+        want = told[-1]["value"]["calls"] if told else None
+        for n in told:
+            st.mem.put("work", "forecasts", n["k"], n["text"], n["source"], n["at"], {**n["value"], "scored": True, "happened": calls})
+        text = f"Week from {start[:10]}: {len(fresh)} first messages, {len(heard)} of these people answered, {calls} people booked a call. " + (f"The forecast was {want} calls." if want is not None else "There was no forecast.")
+        st.mem.put("work", "lessons", f"week:{start[:10]}", text, "counted by code from the ledger", st.now)
+        s.trace.step("forecast.scored", week=start[:10], expected=want, happened=calls, first_messages=len(fresh), answered=len(heard))
+        if want is None:
+            return ""  # nothing to compare: the lesson is saved, and no model is woken for it
+        return text + (" It was wrong: decide ONE thing to change in whom we write to or how we write, and save it with remember (scope work, subject lessons, key change). Then forecast this week." if want != calls else " It was right. Now forecast this week.")
 
     # ================= stop =================
     def stop(self, run: str, reason: str) -> int:

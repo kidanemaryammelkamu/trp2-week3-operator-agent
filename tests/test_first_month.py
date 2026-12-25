@@ -166,3 +166,19 @@ def test_who_asks_for_times_gets_times_and_one_person_gets_one_call(kit):
     kit.mail("c", "Sorry, can we do Thursday 7 January at 10:00?")
     assert book(7)["rule"] == "R10" and len(calls()) == 1
     assert kit.send("Your new time is noted. The earlier call is cancelled.")["rule"] == "R10"
+
+
+def test_the_weekly_forecast_is_counted_and_becomes_a_lesson(kit):
+    """The brief: score the forecast against what happened, and change what you do when it was wrong."""
+    assert kit.act("lead", "forecast", {"about": "calls this week", "expect": "three calls", "probability": 0.6, "calls": 3})["status"] == "done"
+    kit.mail("a", "Book a call with me please.")
+    kit.act("conversation", "book_call", {"prospect": "acme", "person": "ana@acme.test", "slot": "2027-01-06T10:00:00+00:00"}, "mail.received")
+    kit.asked.clear()
+    kit.deliver("t2", "tick", {}, "2027-01-11T10:00:00+00:00")
+    lead = next(u for a, u in kit.asked if a == "lead")
+    assert "1 people booked a call. The forecast was 3 calls. It was wrong: decide ONE thing to change" in lead
+    kit.mail("b", "What does it cost?", at="2027-01-11T11:00:00+00:00")
+    assert "The forecast was 3 calls" in next(u for a, u in reversed(kit.asked) if a == "conversation")  # the lesson reaches the agent that writes
+    kit.asked.clear()
+    kit.deliver("t3", "tick", {}, "2027-01-12T10:00:00+00:00")
+    assert not [u for a, u in kit.asked if "the week is over" in u]  # once a week

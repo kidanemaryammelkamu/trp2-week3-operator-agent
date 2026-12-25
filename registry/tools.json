@@ -581,7 +581,7 @@
     }
   },
   "forecast": {
-    "description": "Before a plan: write what you expect, so it can be scored later",
+    "description": "Before a week or a campaign: write what you expect. calls: how many people will have a booked call at the due time. Code counts what really happened and saves it as a lesson",
     "kind": "local",
     "args": {
       "type": "object",
@@ -596,6 +596,9 @@
         },
         "expect": {
           "type": "string"
+        },
+        "calls": {
+          "type": "integer"
         },
         "probability": {
           "type": "number"
