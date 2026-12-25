@@ -6,6 +6,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from reports.results import trace_of  # noqa: E402
+
 SAYS = {"send_message": "Send a mail: an answer, or a follow-up in time", "book_call": "Book a call at a time the person agreed to", "set_stage": "Record where a company stands", "hand_to_owner": "Give a case to the owner with the reason",
         "remember": "Save a fact with its source", "read_prospect": "Read one company", "list_slots": "Read free call times", "order_status": "Read the state of an order", "ask_owner_team": "Ask one of the owner's people a question",
         "record_opt_out": "Save a stop", "forget_person": "Delete what we know about a person who asks for it", "promise": "Write down a promise", "delegate": "Give work to another agent", "report": "Tell the owner the state of the goal"}
@@ -16,7 +19,7 @@ NEVER = [("Write to a person who asked to be left alone", "R1", "test_clear_stop
 
 
 def main(folder: Path) -> None:
-    f = next((folder / "traces").glob("*/steps.jsonl"))
+    f = trace_of(folder)
     rel, R = f.relative_to(ROOT).as_posix(), [(i, json.loads(x)) for i, x in enumerate(f.read_text("utf-8").splitlines(), 1)]
     at = lambda i: f"[line {i}]({rel}#L{i})"  # noqa: E731
     acts = [(i, r) for i, r in R if r["step"] == "action"]

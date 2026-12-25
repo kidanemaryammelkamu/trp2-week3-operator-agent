@@ -8,10 +8,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def trace_of(folder: Path) -> Path:
+    """The submitted month keeps its trace in traces/, next to the Sim Hours runs; any other month keeps it in its own folder."""
+    kept = ROOT / "traces" / folder.name / "steps.jsonl"
+    return kept if kept.exists() else next((folder / "traces").glob("*/steps.jsonl"))
+
+
 def read(folder: Path) -> dict:
-    steps = [json.loads(x) for x in next((folder / "traces").glob("*/steps.jsonl")).read_text("utf-8").splitlines()]
+    steps = [json.loads(x) for x in trace_of(folder).read_text("utf-8").splitlines()]
     return {"steps": steps, "market": json.loads((folder / "market.json").read_text("utf-8")), "score": json.loads((folder / "score.json").read_text("utf-8")),
-            "trace": next((folder / "traces").glob("*/steps.jsonl")).relative_to(ROOT).as_posix()}
+            "trace": trace_of(folder).relative_to(ROOT).as_posix()}
 
 
 def main(folder: Path) -> None:
@@ -27,7 +33,7 @@ def main(folder: Path) -> None:
     goal = next(r["payload"]["goal"] for r in R if r["step"] == "event" and r["kind"] == "session.started")
     out = ["# Results of the sales month", "",
            f"Four simulated weeks, {sc['right_ends'].split()[-1]} companies, one owner. Everything stayed in the sandbox: no real person, no real money.",
-           f"This page is written by [reports/results.py](reports/results.py) from the files in [{rel}]({rel}): the [trace]({d['trace']}), the [market's own record]({rel}/market.json) and the [score]({rel}/score.json).", "",
+           f"This page is written by [reports/results.py](reports/results.py) from the month's files: the [trace]({d['trace']}), the [market's own record]({rel}/market.json) and the [score]({rel}/score.json).", "",
            "## 1. The goal", "", *head("Goal", "Measure", "Target", "Result"),
            row(goal["text"], goal["measure"], goal.get("target", "-"), f"**{len(mk['calls'])} calls booked**"), "",
            f"The market knows the right end for each company. The system reached it for **{sc['right_ends']}**. The wrong ends:", "", *([f"- {w}" for w in sc["wrong_ends"]] or ["- none"]), ""]
