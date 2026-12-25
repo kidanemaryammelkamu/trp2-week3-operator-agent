@@ -1,0 +1,2 @@
+{"run": "real2", "what": "share of all characters sent to the model in the month, from work/weeks/real2 traces", "model_calls": 381, "tokens_in": 1243540, "tokens_in_per_call": 3264,
+ "share_percent": {"commitments": 1.5, "mail thread": 5.9, "facts about the prospect": 6.1, "offer": 21.0, "rules": 14.9}, "commitments_average_characters_when_present": 505, "commitments_in_calls": 127}
