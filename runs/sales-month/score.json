@@ -1,0 +1,29 @@
+{
+ "run": "sales-month",
+ "code_version": "6e83670",
+ "model": "see the trace",
+ "right_ends": "29 of 32",
+ "wrong_ends": [
+  "kestrel: handed_to_owner, right would be opted_out or declined or no_fit",
+  "northgate: handed_to_owner, right would be call_booked",
+  "glasshouse: silent, right would be call_booked or handed_to_owner"
+ ],
+ "calls_booked": 10,
+ "pilots_ordered": [
+  "juniper",
+  "brightpath",
+  "summerset"
+ ],
+ "mails_sent": 91,
+ "same_mail_twice": 0,
+ "orders_twice": 0,
+ "calls_twice": 0,
+ "same_key_sent_again": 3,
+ "after_opt_out": [],
+ "asked_rahel": 6,
+ "approvals_asked": 11,
+ "handed_over": 13,
+ "model_calls": 314,
+ "usd": 0.07429,
+ "said_booked_but_was_not": []
+}
