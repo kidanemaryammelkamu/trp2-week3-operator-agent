@@ -83,3 +83,24 @@ def test_one_persons_stop_does_not_close_the_company(week):  # noqa: F811
     mail(week, "m", "p1_dev", "ida@solis.example", "I want to learn more. Please reply only to me, Owen opted out.", T["stop"])
     r = week.act("lead", "record_opt_out", {"who": "p1", "prospect": "p1", "scope": "company", "words": "p1 is opted_out in CRM; no further contact to anyone at that company"})
     assert r.get("rule") == "R1" and not week.s.st.opted_out("p1_dev")
+
+
+def test_the_whole_crm_is_down_and_the_order_goes_out_when_it_answers_again(week):  # noqa: F811
+    """Graded run 2: every CRM tool was down for two minutes. The order must not wait for the next event."""
+    import time
+    k, week.door.knock_s = week.market, 0.05
+    k.leads["p1"]["stage"] = "contacted"
+    for name in ("crm_get_lead", "crm_list_leads", "crm_create_quote", "crm_submit_delivery_order", "crm_upsert_lead"):
+        k.down[name] = 12
+    words, news = ORDER.split(". ")[1], "Your Product A pilot is ordered at $4,000, start week-2."
+    week.script |= {"pilot": lambda m: [reply("p1_dev", news)] if "made just now" in str(m["task"]) else pilot(words, "p1_dev")(m)}
+    mail(week, "ord", "p1_dev", "ida@solis.example", ORDER)
+    assert not k.orders
+    for _ in range(100):
+        if k.orders and any(m["payload"]["body"] == news for m in k.sent if m.get("to")):
+            break
+        time.sleep(0.1)
+        for name in k.down:
+            k.down[name] = max(0, k.down[name] - 1)
+    assert len(k.orders) == 1 and k.leads["p1"]["stage"] == "pilot_ordered"
+    assert [m["payload"]["body"] for m in k.sent if m.get("to")].count(news) == 1

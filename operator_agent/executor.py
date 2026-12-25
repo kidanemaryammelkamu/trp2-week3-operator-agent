@@ -327,6 +327,26 @@ class Executor:
         if not [n for n in s.st.people_in(prospect) if not s.st.opted_out(n) and any(m["dir"] == "in" for m in s.st.thread(n))]:
             self.act(s, agent, "set_stage", {"prospect": prospect, "stage": "opted_out", "reason": f"{who} asked to be left alone"}, ev)
 
+    def half_done(self, s: Session) -> list[dict]:
+        return [a for a in s.st.actions("unknown") if a["tool"] != "ask_owner_team"]
+
+    def catch_up(self, s: Session) -> None:
+        """One cheap question first: does the service answer again? Only then the open actions go, each with its old key."""
+        if s.map and "list_prospects" in s.map.of:
+            try:
+                name, args, _ = s.map.fill("list_prospects", {}, "")
+                s.world.call(name, args, budget_s=2)
+            except WorldError:
+                return
+        orders = [a for a in self.half_done(s) if a["tool"] == "order_pilot"]
+        self.look(s)
+        for a in orders:
+            row = self.store.rows("SELECT state FROM actions WHERE key=?", (a["key"],))[0]
+            if row["state"] == "done":  # the customer waited for this news
+                ev = {"event_id": "again:" + tag(a["key"]), "kind": "mail.received", "payload": {"note": "The service answers again and the order is made now."}}
+                with s.lock(a["prospect"]):
+                    self._job(s, {"agent": "pilot", "prospect": a["prospect"], "task": "The order was made just now, after a break of the service. Tell the customer in one short mail: ordered, price, start week. If they already know it, do nothing."}, ev, a["person"], 1)
+
     def look(self, s: Session) -> None:
         """Before each event, free: ask how open approvals stand, and send again what a broken service lost."""
         for a in s.st.actions("unknown"):
@@ -911,7 +931,8 @@ class Executor:
         """We died, or lost the answer, between 'sending' and 'done'. Same key: the service does it at most once."""
         args = json.loads(row["args"]) if isinstance(row["args"], str) else row["args"]
         ours = row["tool"]
-        tries = int(self.store.get(f"again:{s.run}", row["key"], 0) or 0) + 1
+        closed = "service_unavailable" in str(row["reason"]) and bool(s.map and ours in s.map.of and s.map.key_field(ours))
+        tries = int(self.store.get(f"again:{s.run}", row["key"], 0) or 0) + (0 if closed else 1)  # 'we are closed' means nothing was done: it uses up no try
         self.store.put(f"again:{s.run}", row["key"], tries)
         if s.map and (ours not in s.map.of or s.map.key_field(ours)) and tries <= MAX_AGAIN:
             v = s.policy.check(row["agent"], ours, args, "session.started", approved=True)

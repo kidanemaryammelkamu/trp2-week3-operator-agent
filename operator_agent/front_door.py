@@ -40,6 +40,7 @@ class FrontDoor:
         self.busy: dict[str, threading.Event] = {}
         self.ready: dict[str, threading.Event] = {}
         self._mk = threading.Lock()
+        self.knock_s, self.knocking = 15.0, set()
 
     def call(self, tool: str, args: dict, run_id: str = "") -> dict:
         fn = {"describe": self.describe, "start_session": self.start_session, "deliver": self.deliver, "status": self.status, "stop": self.stop}.get(tool)
@@ -113,6 +114,7 @@ class FrontDoor:
             raise ToolError("invalid_input", "event_id and kind are needed")
         run = run or "no-session"
         if saved := self.store.get(f"answer:{run}", eid):
+            self._knock(run)
             return saved
         ev = {"event_id": eid, "kind": kind, "virtual_now": a.get("virtual_now"), "payload": a.get("payload") or {}}
         done = self._start(run, ev)
@@ -179,6 +181,29 @@ class FrontDoor:
         with self._mk:
             self.busy.pop(key, None)
         flag.set()
+        self._knock(run)
+
+    def _knock(self, run: str) -> None:
+        """A service was down and something is still open: knock every few seconds, and finish when it opens. Without this an order waits for the next event."""
+        s = self.ex.session(run)
+        with self._mk:
+            if run in self.knocking or not self.ex.half_done(s):
+                return
+            self.knocking.add(run)
+
+        def work() -> None:
+            try:
+                for _ in range(80):
+                    time.sleep(self.knock_s)
+                    if s.policy.stopped() or not self.ex.half_done(s):
+                        return
+                    self.ex.catch_up(s)
+            except Exception as e:  # the next event tries again
+                s.trace.step("error", event="knock", error=f"{type(e).__name__}: {e}")
+            finally:
+                with self._mk:
+                    self.knocking.discard(run)
+        threading.Thread(target=work, daemon=True, name="knock").start()
 
     def _held(self, run: str, states: tuple[str, ...]) -> None:
         """held: arrived while the stop was on, worked after the owner resumes. later: failed once, tried again at the heartbeat."""
