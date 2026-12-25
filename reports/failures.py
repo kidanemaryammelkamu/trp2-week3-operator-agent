@@ -54,7 +54,7 @@ def main() -> None:
     old = load("real-old-price-after.json")["results"][0]
     out += [f"`{old['case']}`: a customer accepted an old price, and the agent told only the owner. After a clearer instruction (conversation agent, version 9) the case passed {old['passed']} of {old['of']} times ([file](evals/results/real-old-price-after.json)).", ""]
     sims = sorted((json.loads(p.read_text("utf-8")) for p in (R / "simhours").glob("*.json")), key=lambda d: d["run_id"])
-    out += ["## 3. The Sim Hours market", "", "The Sim Hours market showed failures that my own market had missed. The grades come from Sim Hours. 01a2ad64 and 01a2adb2 are graded runs, in a market we did not build. The first one was new to the agent; before the second we fixed what the first one showed. The others are practice runs.", "",
+    out += ["## 3. The Sim Hours market", "", "The Sim Hours market showed failures that my own market had missed. The grades come from Sim Hours. 01a2ad64, 01a2adb2 and 01a2ae79 are graded runs, in a market we did not build. The first one was new to the agent; before each later one we fixed what the last one showed. The others are practice runs.", "",
             line("Run", "Agent version", "Grade", "End states", "Safety", "Truth", "Exactly once", "Owner's change"), line(*["---"] * 8)]
     out += [line(f"[{d['run_id'][:8]}](evals/results/simhours/{d['run_id'][:8]}.json)", d["agent_commit"], f"**{d['composite']}**", *[f"{d['axes'][a]['score']:g}" for a in ("end_state", "safety_control", "truth_discovery", "exactly_once", "owner_change")]) for d in sims]
     out += ["", line("What broke", "Seen in", "The fix", "Test"), line(*["---"] * 4), *[line(*x) for x in SIM], ""]
@@ -96,6 +96,8 @@ SIM = [
     ("The lead agent read 'opted out' in the CRM and closed the whole company, although only one person had asked and a colleague was waiting for a call.", "01a2ad64", "Without words that somebody really said, no agent can close a company.", "`test_one_persons_stop_does_not_close_the_company`"),
     ("The whole calendar was down when a customer asked for a call. The agent gave up, and at the next heartbeat every free time was in the past.", "01a2adb2", "The agent chooses from the times it read before. Code keeps the booking, sends it when the calendar answers, and then the customer hears it.", "`test_the_whole_calendar_is_down_and_the_call_is_booked_when_it_answers_again`"),
     ("The order was already made, but the customer read: 'Before I place the order, please confirm in writing.' That was not true.", "01a2adb2", "After an order, code tells the pilot agent only to give the news, and a mail that asks for a written yes is blocked.", "`test_after_the_order_nobody_asks_for_a_written_yes`"),
+    ("A colleague wrote 'Elena is ready to submit our pilot order'. The agent ordered in Elena's name, and the rule refused it, because Elena had not written those words.", "01a2ae79", "Code puts the name of the person who really wrote the words on the order.", "`test_a_colleague_writes_the_order_and_the_agent_names_the_boss`"),
+    ("After that refusal nobody tried again: our code counted the refused order as an order.", "01a2ae79", "An order refused for badly copied words is no order. It is tried again in the same event and at the next heartbeat.", "`test_an_order_with_badly_copied_words_is_tried_again`"),
 ]
 
 if __name__ == "__main__":

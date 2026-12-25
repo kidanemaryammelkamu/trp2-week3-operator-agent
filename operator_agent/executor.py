@@ -23,7 +23,7 @@ from jsonschema import Draft202012Validator
 from .context import Context, j
 from .memory import SCOPES
 from .model import Model, ModelDown
-from .policy import DISCOUNT, INJECTION, OPT_OUT, PERCENT, WRITES, Policy, alike, approved_cuts, granted, money_in, num, order_words, own_ids, their_figure
+from .policy import DISCOUNT, INJECTION, NOT_THEIR_WORDS, OPT_OUT, PERCENT, WRITES, Policy, alike, approved_cuts, granted, money_in, num, order_words, own_ids, their_figure
 from .registry import Registry
 from .simhours import SimHours, dollars, read_pages
 from .state import RunState, clean_address, when, working_days
@@ -514,7 +514,8 @@ class Executor:
                 self.act(s, "outreach", "set_stage", {"prospect": m[1], "stage": "silent", "reason": f"no answer after {m[2]} follow-ups; the owner's limit"}, ev)
 
     def _ordered(self, s: Session, p: str) -> bool:
-        return any(a["prospect"] == p for a in s.st.actions(tool="order_pilot"))
+        """An order stopped only because its words were not copied right is no order: it must be tried again."""
+        return any(a["prospect"] == p and not (a["state"] == "blocked" and (a["reason"] or "").startswith(NOT_THEIR_WORDS)) for a in s.st.actions(tool="order_pilot"))
 
     def due(self, s: Session) -> list[str]:
         st, out = s.st, []
@@ -707,6 +708,9 @@ class Executor:
             for f in ("to", "person", "who"):
                 if isinstance(args.get(f), str) and tool != "ask_owner_team" and " " in args[f].strip() and (w := s.st.who(args[f])) != clean_address(args[f]):
                     args[f] = w  # the agent wrote a name; the record knows the address
+            if tool == "order_pilot" and (w := s.st.writers(args["prospect"], args["customer_yes"])) and args["person"] not in w and s.st.who(args["person"]) not in w and order_words(s.st.said(w[-1], args["customer_yes"])):
+                s.trace.step("order.writer", prospect=args["prospect"], named=args["person"], wrote=w[-1])
+                args["person"] = w[-1]  # 'Elena is ready to order', written by Priya, is Priya's mail: the order names the person who really wrote it
             if tool == "send_message":
                 th = s.st.thread(args["to"])
                 if args["message_kind"] == "reply" and ev["kind"] == "tick" and th and th[-1]["dir"] == "out" and not s.st.owes(args["to"]):

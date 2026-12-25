@@ -142,3 +142,30 @@ def test_after_the_order_nobody_asks_for_a_written_yes(week):  # noqa: F811
     assert len(week.market.orders) == 1
     r = week.act("pilot", "send_message", reply("p1_cto", "Before I place the order, please confirm in writing that you accept the $4,000 pilot price.")["args"], "mail.received", "ord")
     assert r["rule"] == "R15"
+
+
+def test_a_colleague_writes_the_order_and_the_agent_names_the_boss(week):  # noqa: F811
+    """Graded run 3, the one missed case: Ida wrote 'Owen is ready to submit our order', and the agent gave Ida's words to Owen."""
+    week.market.leads["p1"]["stage"] = "contacted"
+    mail(week, "hi", "p1_cto", "owen@solis.example", "Tell me more.")
+    week.script |= {"pilot": pilot(ORDER.split(". ")[1], "p1_cto")}
+    mail(week, "ord", "p1_dev", "ida@solis.example", ORDER)
+    assert [(o["lead_id"], o["price_cents"]) for o in week.market.orders.values()] == [("p1", 400000)]
+    row = week.store.rows("SELECT person FROM actions WHERE tool='order_pilot'")
+    assert [r["person"] for r in row] == ["ida@solis.example"]  # Owen wrote no yes, and our ledger does not say so
+
+
+def test_an_order_with_badly_copied_words_is_tried_again(week):  # noqa: F811
+    week.market.leads["p1"]["stage"] = "contacted"
+    bad, good, n = pilot("We want the pilot.", "p1_dev"), pilot(ORDER.split(". ")[1], "p1_dev"), []
+
+    def tries(m):
+        if m["turn"] > 1:
+            return []
+        n.append(1)
+        return (good if len(n) > 2 else bad)(m)
+    week.script |= {"pilot": tries}
+    mail(week, "ord", "p1_dev", "ida@solis.example", ORDER)
+    assert len(n) == 2 and not week.market.orders  # a second try in the same event
+    week.deliver("later", "tick", {"day": 12}, T["stop"])
+    assert len(n) == 3 and len(week.market.orders) == 1  # and again at the heartbeat

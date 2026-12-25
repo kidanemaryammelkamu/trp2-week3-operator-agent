@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 
 from .registry import STRICT
-from .state import RunState, when, working_days
+from .state import RunState, flat, when, working_days
 
 OWNER_EVENTS = ("session.started", "owner.changed")
 WRITES = ("send", "book", "order", "record", "approve", "handoff", "ask")
@@ -58,6 +58,9 @@ class Verdict:
     tier: str
     rule: str = ""
     reason: str = ""
+
+
+NOT_THEIR_WORDS = "customer_yes is not in any mail from this person"
 
 
 def order_words(body: str) -> str:
@@ -336,11 +339,10 @@ class Policy:
             return Verdict("never", "R8", f"no live product called {a['product']}")
         if st.fact("offer_change_pending"):
             return Verdict("never", "R8", "the owner is changing the offer now; order nothing until the new price is saved")
-        flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
         yes = flat(a["customer_yes"])
         mail = [m for m in st.thread(a["person"]) if m["dir"] == "in" and yes and yes in flat(m["body"])]
         if len(yes) < 2 or not mail:
-            return Verdict("never", "R8", "customer_yes is not in any mail from this person; copy their exact words")
+            return Verdict("never", "R8", NOT_THEIR_WORDS + "; copy their exact words")
         if when(mail[-1]["at"]) < when(p["since"]):
             return Verdict("never", "R8", "the yes is older than the current offer. Tell the person the current price and ask again; tell the owner")
         # the price they said yes to: named in their own mail, or the last one we gave them before it
@@ -358,7 +360,6 @@ class Policy:
     def _asked_to_stop(self, p: str, words: str, event_kind: str) -> Verdict | None:
         """A 'do not contact' needs somebody who said it. One invented by an agent loses a good company for ever."""
         st, p = self.st, p.strip().lower()
-        flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
         if event_kind == "mail.received" or any(m["dir"] == "in" for n in st.people_in(p) for m in st.thread(n)):
             return None
         said = " ".join([st.record_text(p), *st.owner_texts(), *(r["text"] for r in st.owner()["rules"])])
@@ -398,7 +399,6 @@ class Policy:
     def _record_opt_out(self, a: dict, event_kind: str) -> Verdict | None:
         p = a.get("prospect") or self.st.company_of(a["who"]) or a["who"]
         if a.get("scope") == "company" and event_kind != "mail.received":  # no new mail: one person's stop is about that person; a whole company is closed only by words that say so
-            flat = lambda s: re.sub(r"\W+", " ", s or "").strip().lower()  # noqa: E731
             said = " ".join([m["body"] or "" for n in self.st.people_in(p) for m in self.st.thread(n) if m["dir"] == "in"] + [*self.st.owner_texts(), *(r["text"] for r in self.st.owner()["rules"]), self.st.record_text(p)])
             if len(flat(a["words"])) < 4 or flat(a["words"]) not in flat(said):
                 return Verdict("never", "R1", "nobody said these words for the whole company. A stop is about the person who asked; a colleague who writes to us by themselves still gets an answer")

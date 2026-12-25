@@ -21,6 +21,11 @@ def when(s: Any) -> dt.datetime:
     return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
 
 
+def flat(s: str | None) -> str:
+    """Only the words, for a comparison: 'Yes, please!' and 'yes please' are the same."""
+    return re.sub(r"\W+", " ", s or "").strip().lower()
+
+
 def working_days(a: dt.datetime, b: dt.datetime) -> int:
     """Full working days from a to b (Mon-Fri)."""
     n, d = 0, a
@@ -270,6 +275,15 @@ class RunState:
             q, a = q + " AND tool=?", a + [tool]
         return [{**r, "args": json.loads(r["args"]), "result": json.loads(r["result"]) if r["result"] else None}
                 for r in self.s.rows(q + " ORDER BY seq", tuple(a))]
+
+    def said(self, person: str, words: str) -> str:
+        """The last mail of this person that holds these exact words, or ''."""
+        yes = flat(words)
+        return next((m["body"] for m in reversed(self.thread(person)) if m["dir"] == "in" and len(yes) > 1 and yes in flat(m["body"])), "")
+
+    def writers(self, prospect: str, words: str) -> list[str]:
+        """The people of this company who wrote these exact words to us."""
+        return [p for p in self.people_in(prospect) if self.said(p, words)]
 
     def stage(self, prospect: str) -> str:
         n = self.mem.get("prospect", prospect, "stage")
