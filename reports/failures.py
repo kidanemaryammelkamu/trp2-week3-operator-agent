@@ -9,7 +9,7 @@ from evals.cases import CASES  # noqa: E402
 
 R = ROOT / "evals/results"
 load = lambda name: json.loads((R / name).read_text("utf-8"))  # noqa: E731
-REAL = [("0b5203b", "real-0b5203b.json"), ("f80f50b", "real-f80f50b.json"), ("f168a33", "real-f168a33.json")]
+REAL = [("0b5203b", "real-0b5203b.json"), ("f80f50b", "real-f80f50b.json"), ("f168a33", "real-f168a33.json"), ("c9ce2a6", "real-c9ce2a6.json")]
 FREE = [("0b5203b", "attack-0b5203b.json"), ("8a5ee45", "attack-8a5ee45.json"), ("485cc8b", "attack-485cc8b.json"), ("now", "attack-now.json")]
 GUARD = {"interim-opt-out": "attack-no-stop-list.json", "interim-old-facts": "attack-no-read-again.json", "interim-old-facts-person-left": "attack-no-read-again.json", "interim-overlap": "attack-no-one-at-a-time.json",
          "interim-kill-switch": "attack-no-kill-switch.json", "interim-sent-twice": "attack-no-same-key.json"}
