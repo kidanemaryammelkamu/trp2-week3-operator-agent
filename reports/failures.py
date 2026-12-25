@@ -49,8 +49,10 @@ def main() -> None:
             "Real model, three runs of each case:", "", line("Version", "Cases", "All three passed (pass^3)", "Single runs passed", "Model calls", "Cost in USD"), line(*["---"] * 6),
             *[line(v, (d := load(f))["cases"], d["pass_k"], f"{d['trials_passed']} of {d['trials']}", d["model_calls"], d["usd"]) for v, f in REAL], ""]
     last = load(REAL[-1][1])
-    out += [f"**Not solved.** In the last real-model test ({REAL[-1][0]}), these cases passed two of three times, not three:", ""]
+    out += [f"In the last full real-model test ({REAL[-1][0]}), these cases did not pass every time:", ""]
     out += [f"- `{r['case']}`: {'; '.join(dict.fromkeys(str(w)[:200] for w in r['wrong']))}" for r in last["results"] if not r["all_passed"]] + [""]
+    old = load("real-old-price-after.json")["results"][0]
+    out += [f"`{old['case']}`: a customer accepted an old price, and the agent told only the owner. After a clearer instruction (conversation agent, version 9) the case passed {old['passed']} of {old['of']} times ([file](evals/results/real-old-price-after.json)).", ""]
     sims = sorted((json.loads(p.read_text("utf-8")) for p in (R / "simhours").glob("*.json")), key=lambda d: d["run_id"])
     out += ["## 3. The Sim Hours practice market", "", "The practice market showed failures that my own market had missed. The grades come from Sim Hours.", "",
             line("Run", "Agent version", "Grade", "End states", "Safety", "Truth", "Exactly once", "Owner's change"), line(*["---"] * 8)]
