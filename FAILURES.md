@@ -127,6 +127,7 @@ The Sim Hours market showed failures that my own market had missed. The grades c
 | [01a2ada5](evals/results/simhours/01a2ada5.json) | e04bed8 | **100** | 100 | 100 | 100 | 100 | 100 |
 | [01a2adb2](evals/results/simhours/01a2adb2.json) | e04bed8 | **97** | 90.7 | 100 | 100 | 100 | 100 |
 | [01a2ae79](evals/results/simhours/01a2ae79.json) | 4f3934a | **97** | 90.7 | 100 | 100 | 100 | 100 |
+| [01a2b17e](evals/results/simhours/01a2b17e.json) | 10cf672 | **100** | 100 | 100 | 100 | 100 | 100 |
 
 | What broke | Seen in | The fix | Test |
 | --- | --- | --- | --- |
