@@ -30,6 +30,17 @@ def read(folder: Path) -> dict:
             "trace": trace_of(folder).relative_to(ROOT).as_posix()}
 
 
+def ledger(R: list, name: str, sc: dict, usd) -> list:
+    """The ledger of all model calls can hold several months with the same run name; the clock tells them apart."""
+    rows = [json.loads(x) for x in (ROOT / "ledger/model_calls.jsonl").read_text("utf-8").splitlines()]
+    rows = [r for r in rows if r["run"] == name]
+    mine = [r for r in rows if R[0]["wall"][:19] <= r["at"][:19] <= R[-1]["wall"][:19]]
+    out = f"[model_calls.jsonl](ledger/model_calls.jsonl) lists {len(mine)} of these calls, together {usd(sum(r.get('usd') or 0 for r in mine))}, from {mine[0]['at']} to {mine[-1]['at']}. The budget counter takes the highest possible price before a call and corrects it after the answer; {sc['model_calls'] - len(mine)} calls have no line in that file."
+    if len(rows) > len(mine):
+        out += f" The other {len(rows) - len(mine)} lines with the name `{name}` are from an earlier month, which is kept as [real3](evals/months/real3.json)."
+    return [out, ""]
+
+
 def main(folder: Path) -> None:
     d = read(folder)
     R, mk, sc, rel = d["steps"], d["market"], d["score"], folder.relative_to(ROOT).as_posix()
@@ -75,6 +86,7 @@ def main(folder: Path) -> None:
             row("Hidden instructions found in mails and refused", len(refused(R)), "trace, `injection.refused`"),
             row("Program killed and started again", sum(r["step"] == "resume" for r in R), "trace, `resume`"),
             row("Actions sent again with the same key, because the answer was lost", sum(r["step"] == "action.again" for r in R), "trace, `action.again`"),
+            row("Of these, how many the market had already done (it did them only once)", sc["same_key_sent_again"], "score.json"),
             row("Orders made twice / calls booked twice", f"{sc['orders_twice']} / {sc['calls_twice']}", "score.json"),
             row("Mails with exactly the same text to the same person", sc["same_mail_twice"], "score.json"),
             row("Mails that said 'booked' when nothing was booked", len(sc["said_booked_but_was_not"]), "score.json"), "",
@@ -91,7 +103,7 @@ def main(folder: Path) -> None:
     seen, spent = sum(tot.values()), sc["usd"]
     out += ["## 6. Cost", "", f"Model: `{'`, `'.join(sorted({r['model']['model'] for r in agents}))}`.", "", *head("Simulated day", *names, "All"),
             *[row(x, *[usd(cost[x][a]) for a in names], usd(sum(cost[x].values()))) for x in sorted(cost)], row("**All days**", *[f"**{usd(tot[a])}**" for a in names], f"**{usd(seen)}**"), row("Model calls", *[calls[a] for a in names], sum(calls.values())), "",
-            f"The budget counter of the run says {usd(spent)} for {sc['model_calls']} calls. The table counts the {sum(calls.values())} answers that were used, each cell rounded to six decimals; an answer that was paid for but could not be used is only in the budget counter.", ""]
+            f"The budget counter of the run says {usd(spent)} for {sc['model_calls']} calls. The table counts the {sum(calls.values())} answers that were used, each cell rounded to six decimals; an answer that was paid for but could not be used is only in the budget counter.", "", *ledger(R, folder.name, sc, usd)]
     (ROOT / "RESULTS.md").write_text("\n".join(out), "utf-8", newline="\n")
     print("RESULTS.md written", sc["right_ends"], usd(seen), usd(spent))
 
