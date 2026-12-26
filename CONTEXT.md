@@ -2,7 +2,7 @@
 
 A waiter gets the slip for table 4, not the whole order book. In the same way, each agent sees only what its work needs. The list of sources and size limits stands in the agent's record in [registry/agents](registry/agents); [context.py](operator_agent/context.py) builds the text from it. Beside this, an agent sees only its own instructions, its tools, and the results of its own actions in this piece of work.
 
-The tables are written by [reports/context.py](reports/context.py): the limits come from the registry, the measured sizes from 514 model calls in the 9 runs in [traces](traces).
+The tables are written by [reports/context.py](reports/context.py): the limits come from the registry, the measured sizes from 531 model calls in the 10 runs in [traces](traces). When a text is cut at its limit, one line that says so is added, so the largest size can be a little over the limit.
 
 ## 1. The agents
 
@@ -12,18 +12,18 @@ Lead agent: plans toward the goal, splits the work, reports to the owner.
 
 | What enters | From | Form | Limit, characters | Measured: average / most |
 |---|---|---|---|---|
-| event | the event that woke the agent | its data, marked as information and not as instructions | 6000 | 1187 / 4160 |
+| event | the event that woke the agent | its data, marked as information and not as instructions | 6000 | 1174 / 4160 |
 | goal | the owner's entry and the ledger | goal, measure, calls booked so far, deadline | 600 | 143 / 146 |
-| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2504 / 3201 |
-| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2977 / 4502 |
-| pipeline | memory, prospect | one line for each company: stage, since when, why | 4000 | 875 / 3451 |
+| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2517 / 3201 |
+| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 3024 / 4502 |
+| pipeline | memory, prospect | one line for each company: stage, since when, why | 4000 | 849 / 3451 |
 | commitments | memory, work | every open promise, with its due date; never cut | 2000 (may be passed: never cut) | 190 / 360 |
 | open_actions | the ledger | what waits for the owner or has no clear answer | 1500 | 272 / 525 |
 | lessons | memory, work | what the owner said when they decided | 1000 | 598 / 1042 |
 
 - **May write to memory:** work, business. **Reads:** work, business.
 - **Kept out:** secrets and tokens, other runs' data, full mail threads, people's personal notes.
-- **Model calls measured:** 123.
+- **Model calls measured:** 129.
 
 ### research (version 2)
 
@@ -45,11 +45,11 @@ Outreach agent: first messages and follow-ups.
 
 | What enters | From | Form | Limit, characters | Measured: average / most |
 |---|---|---|---|---|
-| task | the agent that gave the work | one short task | 1000 | 210 / 748 |
-| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2907 / 3201 |
-| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2704 / 4262 |
-| voice | the owner's entry | how messages in the owner's name sound | 600 | 92 / 105 |
-| templates | memory, business | first messages the owner approved | 2000 | 818 / 2037 |
+| task | the agent that gave the work | one short task | 1000 | 215 / 748 |
+| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2899 / 3201 |
+| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2756 / 4262 |
+| voice | the owner's entry | how messages in the owner's name sound | 600 | 93 / 105 |
+| templates | memory, business | first messages the owner approved | 2000 | 787 / 2037 |
 | prospect | memory, prospect | one line for each fact, with source and time; people in the record | 2000 | 880 / 2042 |
 | thread | memory, prospect | the last 4 mails in full, older mails as one line each | 3000 | 825 / 2198 |
 | commitments | memory, work | every open promise, with its due date; never cut | 1500 (may be passed: never cut) | 147 / 241 |
@@ -57,7 +57,7 @@ Outreach agent: first messages and follow-ups.
 
 - **May write to memory:** prospect. **Reads:** prospect, business.
 - **Kept out:** secrets and tokens, other runs' data, other prospects, the whole pipeline.
-- **Model calls measured:** 91.
+- **Model calls measured:** 95.
 
 ### conversation (version 10)
 
@@ -65,19 +65,19 @@ Conversation agent: reads and answers replies.
 
 | What enters | From | Form | Limit, characters | Measured: average / most |
 |---|---|---|---|---|
-| event | the event that woke the agent | its data, marked as information and not as instructions | 6000 | 248 / 621 |
-| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2759 / 3303 |
-| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2367 / 4502 |
+| event | the event that woke the agent | its data, marked as information and not as instructions | 6000 | 247 / 621 |
+| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2756 / 3303 |
+| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2405 / 4502 |
 | voice | the owner's entry | how messages in the owner's name sound | 600 | 91 / 105 |
-| prospect | memory, prospect | one line for each fact, with source and time; people in the record | 3000 | 750 / 2065 |
-| thread | memory, prospect | the last 4 mails in full, older mails as one line each | 4000 | 1008 / 2737 |
+| prospect | memory, prospect | one line for each fact, with source and time; people in the record | 3000 | 733 / 2065 |
+| thread | memory, prospect | the last 4 mails in full, older mails as one line each | 4000 | 986 / 2737 |
 | commitments | memory, work | every open promise, with its due date; never cut | 2000 (may be passed: never cut) | 151 / 172 |
 | open_actions | the ledger | what waits for the owner or has no clear answer | 1000 | 57 / 70 |
 | lessons | memory, work | what the owner said when they decided | 1000 | 615 / 1042 |
 
 - **May write to memory:** prospect. **Reads:** prospect, business.
 - **Kept out:** secrets and tokens, other runs' data, other prospects, the whole pipeline.
-- **Model calls measured:** 156.
+- **Model calls measured:** 160.
 
 ### pilot (version 5)
 
@@ -87,16 +87,16 @@ Pilot delivery agent: orders and tracks pilots.
 |---|---|---|---|---|
 | event | the event that woke the agent | its data, marked as information and not as instructions | 3000 | 184 / 375 |
 | task | the agent that gave the work | one short task | 1000 | 328 / 620 |
-| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2864 / 3303 |
-| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2774 / 3908 |
-| prospect | memory, prospect | one line for each fact, with source and time; people in the record | 2500 | 951 / 2065 |
-| thread | memory, prospect | the last 4 mails in full, older mails as one line each | 3000 | 1082 / 2497 |
+| offer | the product entries | price, terms, evidence ids, limits, old prices marked as old | 3500 | 2853 / 3303 |
+| rules | the owner's entry and the answers of the owner's people | one line for each rule | 9000 | 2842 / 3908 |
+| prospect | memory, prospect | one line for each fact, with source and time; people in the record | 2500 | 903 / 2065 |
+| thread | memory, prospect | the last 4 mails in full, older mails as one line each | 3000 | 1038 / 2497 |
 | commitments | memory, work | every open promise, with its due date; never cut | 2000 (may be passed: never cut) | 168 / 187 |
 | open_actions | the ledger | what waits for the owner or has no clear answer | 1000 | 73 / 77 |
 
 - **May write to memory:** prospect. **Reads:** prospect, business.
 - **Kept out:** secrets and tokens, other runs' data, other prospects, the whole pipeline.
-- **Model calls measured:** 47.
+- **Model calls measured:** 50.
 
 ## 2. One home for every shared fact
 

@@ -39,7 +39,7 @@ def main() -> None:
                     seen.setdefault((row["agent"], k), []).append(n)
     out = ["# What each agent sees, and where facts live", "",
            "A waiter gets the slip for table 4, not the whole order book. In the same way, each agent sees only what its work needs. The list of sources and size limits stands in the agent's record in [registry/agents](registry/agents); [context.py](operator_agent/context.py) builds the text from it. Beside this, an agent sees only its own instructions, its tools, and the results of its own actions in this piece of work.", "",
-           f"The tables are written by [reports/context.py](reports/context.py): the limits come from the registry, the measured sizes from {sum(calls.values())} model calls in the {len(files)} runs in [traces](traces).", "",
+           f"The tables are written by [reports/context.py](reports/context.py): the limits come from the registry, the measured sizes from {sum(calls.values())} model calls in the {len(files)} runs in [traces](traces). When a text is cut at its limit, one line that says so is added, so the largest size can be a little over the limit.", "",
            "## 1. The agents", ""]
     if set(s["source"] for a in reg.agents.values() for s in a["context"]) - set(FORM):
         raise SystemExit("a source has no description")
