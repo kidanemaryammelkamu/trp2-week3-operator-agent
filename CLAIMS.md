@@ -28,6 +28,7 @@
 - The graded Sim Hours runs all used one market. The first got 73, and the better grades came after I had seen its failures. In another new market the first grade could again be lower.
 - The full traces of the graded runs are not in this repository, because other trainees still play that market. Their grades and the reasons for lost points are here.
 - Sim Hours did not measure the cost of its runs, because the model calls did not go through its gateway. My own count of every call is in [model_calls.jsonl](ledger/model_calls.jsonl).
+- The last full test of all 24 cases with the real model, three times each, was made with version c9ce2a6. The agent's code changed after that. The later versions were checked with the free tests, the submitted sales month and the Sim Hours runs, but not with this full test again.
 - A model does not answer the same way each time. A case that passed three of three can still fail one day. Months were run once for each version, so a small difference between two months can be chance: an earlier version reached 32 of 32 right ends (with two calls for three people), the submitted one 29 of 32.
 
 **About the system**
