@@ -36,6 +36,7 @@
 - Not every hidden instruction is noticed and logged. The protection is that no agent that reads mail holds a tool to change a price, a rule or an order.
 - One process on one laptop with one database file. If the laptop is off, nobody answers; the work goes on after the restart.
 - A booked call cannot be cancelled or moved by the system. The owner must do it.
+- In the fifth graded run (100) the agent tried to book a call that was already in the calendar. The market refused it, and the agent told the owner that the booking had failed, although the first one was there. No second call was made and no point was lost, but the owner got a wrong message. This is not fixed.
 - Each week code compares the forecast with the ledger, and the result is a lesson in memory. A month has only a few such weeks: too few to say that the forecasts get better.
 - Most text sent to the model is the offer and the rules, repeated in every call (CONTEXT.md, part 5).
 
