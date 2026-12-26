@@ -16,7 +16,7 @@
 | Every action passes one policy check | [policy.py](operator_agent/policy.py), [AUTONOMY.md](AUTONOMY.md) |
 | A weekly forecast is compared with what happened, by code | test `test_the_weekly_forecast_is_counted_and_becomes_a_lesson` in [tests/test_first_month.py](tests/test_first_month.py) |
 | Every fix has a result before and after | [FAILURES.md](FAILURES.md) |
-| The Sim Hours practice market went from 31 to 100. The first graded run, in a market the agent had not seen, got 73. After fixes from that run, the second and the third got 97 in the same market | [grades](evals/results/simhours), [FAILURES.md](FAILURES.md) part 3 |
+| The Sim Hours practice market went from 31 to 100. The first graded run, in a market the agent had not seen, got 73. After fixes from each run, the next ones got 97, 97 and 100 in the same market | [grades](evals/results/simhours), [FAILURES.md](FAILURES.md) part 3 |
 
 ## 2. Known gaps
 
@@ -25,6 +25,9 @@
 - I wrote my own market and my own cases. They test what I thought of. Sim Hours found mistakes that my market had missed (FAILURES.md, part 3).
 - In my market a pilot order goes to a stand-in for the Factory front door. The Week 2 harness itself was not started by these orders.
 - The backlog review was offered and discussed, but its delivery by hand was never done.
+- The graded Sim Hours runs all used one market. The first got 73, and the better grades came after I had seen its failures. In another new market the first grade could again be lower.
+- The full traces of the graded runs are not in this repository, because other trainees still play that market. Their grades and the reasons for lost points are here.
+- Sim Hours did not measure the cost of its runs, because the model calls did not go through its gateway. My own count of every call is in [model_calls.jsonl](ledger/model_calls.jsonl).
 - A model does not answer the same way each time. A case that passed three of three can still fail one day. Months were run once for each version, so a small difference between two months can be chance: an earlier version reached 32 of 32 right ends (with two calls for three people), the submitted one 29 of 32.
 
 **About the system**

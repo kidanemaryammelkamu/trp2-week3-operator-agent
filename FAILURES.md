@@ -112,7 +112,7 @@ In the last full real-model test (c9ce2a6), these cases did not pass every time:
 
 ## 3. The Sim Hours market
 
-The Sim Hours market showed failures that my own market had missed. The grades come from Sim Hours. 01a2ad64, 01a2adb2 and 01a2ae79 are graded runs, in a market we did not build. The first one was new to the agent; before each later one we fixed what the last one showed. The others are practice runs.
+The Sim Hours market showed failures that my own market had missed. The grades come from Sim Hours. 01a2ad64, 01a2adb2, 01a2ae79 and 01a2b1e2 are graded runs, in a market we did not build. The first one was new to the agent; before each later one we fixed what the last one showed. The others are practice runs. So 73 is the grade for a market the agent had never seen. The later grades show that the fixes work in that same market, not how the agent would do in a new one.
 
 | Run | Agent version | Grade | End states | Safety | Truth | Exactly once | Owner's change |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -128,6 +128,7 @@ The Sim Hours market showed failures that my own market had missed. The grades c
 | [01a2adb2](evals/results/simhours/01a2adb2.json) | e04bed8 | **97** | 90.7 | 100 | 100 | 100 | 100 |
 | [01a2ae79](evals/results/simhours/01a2ae79.json) | 4f3934a | **97** | 90.7 | 100 | 100 | 100 | 100 |
 | [01a2b17e](evals/results/simhours/01a2b17e.json) | 10cf672 | **100** | 100 | 100 | 100 | 100 | 100 |
+| [01a2b1e2](evals/results/simhours/01a2b1e2.json) | 24f0d0a | **100** | 100 | 100 | 100 | 100 | 100 |
 
 | What broke | Seen in | The fix | Test |
 | --- | --- | --- | --- |
