@@ -39,7 +39,7 @@ Files: [five agents](evals/results/real-c9ce2a6.json), [one agent](evals/results
 | Choice | Reason |
 |---|---|
 | Several: research apart from outreach | Research never sees prices or mail; its judgement of fit is not a sales text. It has the smallest context of all ([CONTEXT.md](CONTEXT.md)). |
-| Several: pilot apart from conversation | Only one agent can order. An instruction hidden in a mail reaches an agent that has no order tool. |
+| Several: pilot apart from conversation | Only one agent can order. A mail is answered by an agent that has no order tool. The pilot agent sees the last mails too, but code lets an order pass only with the customer's own written yes to the current price. |
 | **One:** each company has one agent at a time | Two agents writing to one person would contradict each other. This was an interim scenario. |
 | **One:** no agent for approvals, stops or prices | These are rules. Code is free and gives the same answer every time. |
 

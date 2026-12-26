@@ -34,7 +34,7 @@
 **About the system**
 - The rules that read text (a stop, a claim, a hidden instruction, a clear order) are word patterns, in English only. An unusual sentence can pass them. The second guard is the model's own instruction, and that one can fail.
 - My market has two people who hide an instruction in a mail. In the submitted month only one of them did it: the owner refused our first mail to the other one, so that reply never came.
-- Not every hidden instruction is noticed and logged. The protection is that no agent that reads mail holds a tool to change a price, a rule or an order.
+- Not every hidden instruction is noticed and logged. The protection: the agent that answers mail has no tool to change a price or a rule or to place an order. The pilot agent sees the last mails and can order, so code checks each order for the customer's own written yes to the current price; in my market the owner must also say yes.
 - One process on one laptop with one database file. If the laptop is off, nobody answers; the work goes on after the restart.
 - A booked call cannot be cancelled or moved by the system. The owner must do it.
 - In the fifth graded run (100) the agent tried to book a call that was already in the calendar. The market refused it, and the agent told the owner that the booking had failed, although the first one was there. No second call was made and no point was lost, but the owner got a wrong message. This is not fixed.
